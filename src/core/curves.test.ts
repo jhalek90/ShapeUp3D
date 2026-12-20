@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { arcAround, arcFromBulge, arcPoints, arcThroughPoints, endTangent, tangentBulge, tangentCircleCenter, centerForRadius, circlePoints, drawCurve, offsetFace } from './curves';
+import { arcAround, arcFromBulge, arcPoints, arcThroughPoints, curveTangents, endTangent, tangentBulge, tangentCircleCenter, centerForRadius, circlePoints, drawCurve, offsetFace } from './curves';
 import { newellNormal, Vec3 } from './math';
 import { Mesh, type Face } from './Mesh';
 import { drawPolyline, drawSegments } from './ops';
+import { buildFromTriangles } from './importMesh';
+import { Model } from './Model';
 import { pushPull } from './pushpull';
+import { modelTriangles } from './solid';
 import { copyGeometry, transformVertices, translation } from './transform';
 import { triangulateFace } from './triangulate';
 
@@ -311,5 +314,77 @@ describe('end tangents and tangent circles', () => {
       expect(Math.abs(arc.axis.cross(a.sub(arc.center)).normalize().dot(t))).toBeCloseTo(1, 9);
     }
     expect(tangentCircleCenter(a, p(0, 1), p(10, 20), Vec3.Z)).toBeNull(); // m on the tangent line
+  });
+});
+
+describe('curve tangents without a stored centre (imported / distorted curves)', () => {
+  const p = (x: number, y: number, z = 0) => new Vec3(x, y, z);
+  const sixty = arcAround(p(0, 0), p(10, 0), Vec3.Z, Math.PI / 3);
+  const trueTangent = p(-Math.sin(Math.PI / 3), Math.cos(Math.PI / 3)); // out of the 60° end
+
+  it('fits the circle of a plain chain of edges at its free end', () => {
+    const mesh = new Mesh();
+    drawPolyline(mesh, arcPoints(sixty, 6), false); // just edges: no curve id
+    const t = endTangent(mesh, mesh.vertexAt(sixty.end)!)!;
+    expect(t.curved).toBe(true);
+    expect(t.dir.distanceTo(trueTangent)).toBeLessThan(1e-9);
+    expect(curveTangents(mesh, mesh.vertexAt(sixty.start)!)[0]!.distanceTo(p(0, -1))).toBeLessThan(1e-9);
+  });
+
+  it('a distorted curve (centre dropped) still gives the fitted tangent', () => {
+    const mesh = new Mesh();
+    const { curve } = drawCurve(mesh, arcPoints(sixty, 6), false, { kind: 'arc', center: sixty.center, normal: sixty.axis, radius: 10 });
+    mesh.curves.set(curve, { kind: 'arc' });
+    expect(curveTangents(mesh, mesh.vertexAt(sixty.end)!)[0]!.distanceTo(trueTangent)).toBeLessThan(1e-9);
+  });
+
+  it('works where an arc meets other edges, not only at a free end', () => {
+    // A pie: the arc ends on the radii.
+    const mesh = new Mesh();
+    drawCurve(mesh, arcPoints(sixty, 6), false, { kind: 'arc', center: sixty.center, normal: sixty.axis, radius: 10 });
+    drawSegments(mesh, [[p(0, 0), sixty.start], [sixty.end, p(0, 0)]]);
+    const ts = curveTangents(mesh, mesh.vertexAt(sixty.end)!);
+    expect(ts).toHaveLength(1);
+    expect(ts[0]!.distanceTo(trueTangent)).toBeLessThan(1e-9);
+    // Not at a middle point of the arc, nor at the pie's centre.
+    expect(curveTangents(mesh, mesh.vertexAt(arcPoints(sixty, 6)[3]!)!)).toHaveLength(0);
+    expect(curveTangents(mesh, mesh.vertexAt(p(0, 0))!)).toHaveLength(0);
+  });
+
+  it('finds the rim tangent of an imported (STL round-trip) part', () => {
+    const src = new Model();
+    src.transact('Pie', (m) => {
+      drawCurve(m, arcPoints(sixty, 6), false, { kind: 'arc', center: sixty.center, normal: sixty.axis, radius: 10 });
+      drawSegments(m, [[p(0, 0), sixty.start], [sixty.end, p(0, 0)]]);
+      const f = [...m.faces.values()][0]!;
+      pushPull(m, f, f.normal.z < 0 ? -4 : 4);
+    });
+    const mesh = new Mesh();
+    buildFromTriangles(mesh, modelTriangles(src));
+    expect([...mesh.edges.values()].every((e) => !e.curve)).toBe(true); // nothing remembers the arc
+    for (const z of [0, 4]) {
+      const ts = curveTangents(mesh, mesh.vertexAt(p(sixty.end.x, sixty.end.y, z))!);
+      expect(ts).toHaveLength(1);
+      expect(ts[0]!.distanceTo(trueTangent)).toBeLessThan(1e-6);
+    }
+    // The pie's straight corners are not curves.
+    expect(curveTangents(mesh, mesh.vertexAt(p(0, 0, 4))!)).toHaveLength(0);
+  });
+
+  it('polygons, boxes and zig-zags are not curves', () => {
+    const hex = new Mesh();
+    drawPolyline(hex, circlePoints(p(0, 0), Vec3.Z, 10, 6).slice(0, 5), false);
+    for (const v of hex.vertices.values()) expect(curveTangents(hex, v)).toHaveLength(0);
+    const box = new Mesh();
+    drawPolyline(box, rect(0, 0, 10, 10), true);
+    pushPull(box, [...box.faces.values()][0]!, 5);
+    for (const v of box.vertices.values()) expect(curveTangents(box, v)).toHaveLength(0);
+    const zig = new Mesh();
+    drawPolyline(zig, [p(0, 0), p(10, 1), p(20, 0), p(30, 1), p(40, 0)], false);
+    for (const v of zig.vertices.values()) expect(curveTangents(zig, v)).toHaveLength(0);
+    // Turning unevenly (sharp then gentle) isn't a circle either.
+    const uneven = new Mesh();
+    drawPolyline(uneven, [p(0, 0), p(10, 0), p(19, 4), p(27, 9)], false);
+    expect(curveTangents(uneven, uneven.vertexAt(p(0, 0))!)).toHaveLength(0);
   });
 });

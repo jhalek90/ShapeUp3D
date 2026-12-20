@@ -460,8 +460,11 @@ Measurements box wired to the parser. Deploy instructions.
   arc (`tangentBulge`); Arc 3pt started there snaps its end onto the circle through the first two points
   that leaves the start tangent (`tangentCircleCenter`, only when it runs on forward). Both use
   `endTangent` (an arc's true tangent from its stored centre, else the edge's direction).
-- **Line tangent**: a line started at the free end of an arc gets a cyan *Tangent to Arc* inference
-  forward along the arc's tangent (same tier as magenta, `↓`/Shift lock it); when that tangent is an
+- **Line tangent**: a line started where an arc ends (free end, or where it meets other edges) gets a
+  cyan *Tangent to Arc* inference forward along the arc's tangent (`curveTangents`): exact from a stored
+  centre, otherwise fitted for curves with no centre (imported STL rims, curves distorted by a scale): a
+  chain v→w→x→y of visible edges turning gently (≤ 36°), evenly (within 1.5×), one way and in one plane,
+  not carrying on through v, gives the tangent of the circle through its last three points (same tier as magenta, `↓`/Shift lock it); when that tangent is an
   axis, the axis inference adds "Tangent to Arc". Snap copies of groups now keep curve ids, so this and
   centre inference work on arcs inside groups.
 - **Inference**: the engine remembers the last edge hovered and the last two points hovered. With a start
@@ -479,8 +482,9 @@ Measurements box wired to the parser. Deploy instructions.
 - Not yet: mirrored copies don't intersect geometry they overlap (only exact seam faces cancel);
   perpendicular offers only the edge's face planes and the drawing plane (not every direction); the
   reference edge / tracked points are taken immediately on hover (no pause needed) and kept until
-  replaced; Line tangent only from arcs/circles with a stored centre (not from imported or distorted
-  curves), and only at a free end (not where an arc meets other edges); Flip Along on several groups with "own axes" flips each about its own centre.
+  replaced; fitted (imported) curves need at least 3 segments and an even turn, so an arc of 2 segments
+  or one with uneven facets gives no tangent, and an ellipse gives the local circle's tangent; arc tools
+  use tangents only at free ends; Flip Along on several groups with "own axes" flips each about its own centre.
 
 #### Print helpers ✅
 - **Print menu** (`app/PrintController.ts`): Offset Faces (tool), Offset Solid…, Shell / Hollow…, Wall

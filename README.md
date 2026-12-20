@@ -31,7 +31,9 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
   Arrow keys lock an axis (→ red, ← green, ↑ blue); hold Shift to lock the current inference.
   Hover an edge, then draw: a magenta line means *Parallel to Edge* / *Perpendicular to Edge*; `↓` locks it.
   Hover an endpoint, midpoint or centre, then move away: a dotted line along an axis (*From Point*) lines you up
-  with it without clicking it. Starting at the free end of an arc, a cyan line means *Tangent to Arc* (`↓` locks it).
+  with it without clicking it. Starting where an arc ends (a loose end, or where it meets a straight edge), a cyan
+  line means *Tangent to Arc* (`↓` locks it). This works on imported STL parts too: any chain of short, evenly
+  turning edges counts as an arc.
 - `R` Rectangle: click two corners, or click one and type `width, height`
 - `C` Circle / Polygon: click center, click or type radius. Type a number first to set sides.
 - `A` Arc: click start, click end, pull out the bulge (or type it, or a radius like `25r`). Started at the
