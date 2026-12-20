@@ -62,6 +62,51 @@ export function arcAround(center: Vec3, start: Vec3, axis: Vec3, sweep: number):
   return { center, radius: start.distanceTo(center), axis: axis.normalize(), sweep, start, end: rotation(center, axis, sweep)(start) };
 }
 
+/**
+ * The arc from a through m to b (a 3-point arc): the circle through the three
+ * points, swept from a past m to b. Null if the points are (nearly) in a line.
+ */
+export function arcThroughPoints(a: Vec3, m: Vec3, b: Vec3): Arc | null {
+  const u = m.sub(a);
+  const v = b.sub(a);
+  const w = u.cross(v);
+  const w2 = w.lengthSq();
+  if (w2 <= TOL * TOL * Math.max(1, u.lengthSq(), v.lengthSq()) || u.length() <= TOL || v.length() <= TOL || b.distanceTo(m) <= TOL) return null;
+  // Circumcentre of the triangle a, m, b.
+  const center = a.add(
+    v
+      .scale(u.lengthSq())
+      .cross(w)
+      .add(w.cross(u).scale(v.lengthSq()))
+      .scale(1 / (2 * w2)),
+  );
+  const normal = w.normalize(); // a → m → b turns counter-clockwise about this
+  const angle = (p: Vec3) => {
+    const ra = a.sub(center);
+    const rp = p.sub(center);
+    let t = Math.atan2(normal.dot(ra.cross(rp)), ra.dot(rp));
+    if (t < 0) t += Math.PI * 2;
+    return t;
+  };
+  return { center, radius: a.distanceTo(center), axis: normal, sweep: angle(b), start: a, end: b };
+}
+
+/**
+ * Centre of the circle of radius `r` through a and b in the plane with `normal`,
+ * on the side of the chord nearest `near`. Null if r is under half the chord.
+ */
+export function centerForRadius(a: Vec3, b: Vec3, r: number, normal: Vec3, near: Vec3): Vec3 | null {
+  const chord = b.sub(a);
+  const half = chord.length() / 2;
+  if (half <= TOL || r < half - TOL) return null;
+  const side = normal.normalize().cross(chord.normalize());
+  const h = Math.sqrt(Math.max(0, r * r - half * half));
+  const mid = a.lerp(b, 0.5);
+  const c1 = mid.addScaled(side, h);
+  const c2 = mid.addScaled(side, -h);
+  return c1.distanceTo(near) <= c2.distanceTo(near) ? c1 : c2;
+}
+
 /** segments + 1 points along an arc, ending exactly on its end point. */
 export function arcPoints(arc: Arc, segments: number): Vec3[] {
   const rot = (t: number) => rotation(arc.center, arc.axis, t)(arc.start);

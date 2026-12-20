@@ -6,6 +6,7 @@ import { flipAlong, type MirrorAxis } from '../core/mirror';
 import { eraseEdges, eraseFaces } from '../core/ops';
 import { ForeignCache, type ForeignGeometry } from '../core/scene';
 import { InferenceEngine, viewFromCamera } from '../inference/InferenceEngine';
+import { Arc3Tool, PieTool } from '../tools/Arc3Tool';
 import { ArcTool } from '../tools/ArcTool';
 import { CircleTool } from '../tools/CircleTool';
 import { EraserTool } from '../tools/EraserTool';
@@ -98,6 +99,8 @@ export class App {
       new EraserTool(),
       new LineTool(),
       new ArcTool(),
+      new Arc3Tool(),
+      new PieTool(),
       new RectangleTool(),
       new CircleTool('circle', 'Circle', 'C', 'circle', 24),
       new CircleTool('polygon', 'Polygon', undefined, 'polygon', 6),
@@ -132,6 +135,7 @@ export class App {
       L: () => this.tools.activate('line'),
       R: () => this.tools.activate('rectangle'),
       A: () => this.tools.activate('arc'),
+      'Shift+A': () => this.tools.activate('arc3'),
       C: () => this.tools.activate('circle'),
       F: () => this.tools.activate('offset'),
       P: () => this.tools.activate('pushpull'),
@@ -442,6 +446,8 @@ export class App {
       { type: 'separator' },
       { type: 'tool', id: 'line' },
       { type: 'tool', id: 'arc' },
+      { type: 'tool', id: 'arc3' },
+      { type: 'tool', id: 'pie' },
       { type: 'tool', id: 'rectangle' },
       { type: 'tool', id: 'circle' },
       { type: 'tool', id: 'polygon' },
