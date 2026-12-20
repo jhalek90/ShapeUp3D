@@ -124,6 +124,8 @@ export function modelTriangles(model: Model, only?: { faceIds: Set<number>; inst
   const tris: Triangle[] = [];
   const active = model.active;
   model.traverse((mesh, t, path) => {
+    // Mirrored placements turn triangles inside out: reverse them so solids stay outward.
+    const place = (tri: Triangle) => (t.isMirroring() ? (tri.map((p) => t.apply(p)).reverse() as Triangle) : (tri.map((p) => t.apply(p)) as Triangle));
     if (only) {
       // Selection is in the active mesh: its own faces, or anything inside a selected instance.
       const depth = model.editPath.length;
@@ -132,11 +134,11 @@ export function modelTriangles(model: Model, only?: { faceIds: Set<number>; inst
       if (!inActive && !underSelected) return;
       for (const f of mesh.faces.values()) {
         if (inActive && !only.faceIds.has(f.id)) continue;
-        for (const tri of triangulateFace(f)) tris.push(tri.map((p) => t.apply(p)) as Triangle);
+        for (const tri of triangulateFace(f)) tris.push(place(tri));
       }
       return;
     }
-    for (const f of mesh.faces.values()) for (const tri of triangulateFace(f)) tris.push(tri.map((p) => t.apply(p)) as Triangle);
+    for (const f of mesh.faces.values()) for (const tri of triangulateFace(f)) tris.push(place(tri));
   });
   return tris;
 }

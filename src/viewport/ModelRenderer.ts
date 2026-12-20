@@ -158,8 +158,12 @@ function appendMesh(mesh: Mesh, t: Transform, out: { positions: number[]; normal
   const identity = t.isIdentity();
   const pos = (p: Vec3) => (identity ? p : t.apply(p));
   const smooth = new SmoothNormals();
+  // A mirrored group/component: its triangles wind the other way in world space,
+  // so reverse them to keep front faces in front (normals are mirrored by applyDir).
+  const flip = !identity && t.isMirroring();
   for (const face of mesh.faces.values()) {
     for (const tri of triangulateFaceVertices(face)) {
+      if (flip) tri.reverse();
       for (const v of tri) {
         const p = pos(v.pos);
         const n = identity ? smooth.at(face, v) : t.applyDir(smooth.at(face, v)).normalize();

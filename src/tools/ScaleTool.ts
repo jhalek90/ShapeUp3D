@@ -152,8 +152,9 @@ export class ScaleTool implements Tool {
       this.ctx.setStatus(`Enter a factor like "2"${active.length > 1 ? ` or ${active.length} factors like "${active.map(() => '1.5').join(',')}"` : ' or a size like "50mm"'}.`);
       return;
     }
-    if (factors.some((f) => !(f > 0))) {
-      this.ctx.setStatus('Scale factors must be positive (mirroring is not supported yet).');
+    // Negative factors mirror (SketchUp's "-1"); zero would flatten everything.
+    if (factors.some((f) => !(Math.abs(f) > 1e-9))) {
+      this.ctx.setStatus('Scale factors can\'t be zero (use -1 to mirror).');
       return;
     }
     this.commitFactors(new Vec3(...factors));

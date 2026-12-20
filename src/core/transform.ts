@@ -26,7 +26,13 @@ export function rotation(center: Vec3, axis: Vec3, angle: number): PointMap {
   };
 }
 
-/** A curve's info carried through a rigid transform. */
+/** Reflection in the plane through `point` with normal `normal`. */
+export function mirroring(point: Vec3, normal: Vec3): PointMap {
+  const n = normal.normalize();
+  return (p) => p.addScaled(n, -2 * p.sub(point).dot(n));
+}
+
+/** A curve's info carried through a rigid transform (mirrors included). */
 export function mapCurveInfo(info: CurveInfo, map: PointMap): CurveInfo {
   if (!info.center || !info.normal) return { ...info };
   const center = map(info.center);
@@ -92,6 +98,16 @@ export function transformVertices(mesh: Mesh, vertices: Iterable<Vertex>, map: P
     mesh.curves.set(id, whole ? mapCurveInfo(info, map) : { kind: info.kind });
   }
 
+  // Faces moved as a whole keep facing the way `map` turns their normal. Rigid moves
+  // and positive scales keep the winding; a mirror (or negative scale) turns it
+  // inside out, so those faces are re-wound below.
+  const expected = new Map<Face, Vec3>();
+  for (const f of faces) {
+    if (!f.vertices.every((v) => movedSet.has(v))) continue;
+    const a = f.outer[0]!.pos;
+    expected.set(f, map(a.add(f.normal)).sub(map(a)));
+  }
+
   const targets = moved.map((v) => map(v.pos));
   moved.forEach((v, i) => mesh.moveVertex(v, targets[i]!));
 
@@ -109,6 +125,8 @@ export function transformVertices(mesh: Mesh, vertices: Iterable<Vertex>, map: P
       mesh.removeFace(f);
       continue;
     }
+    const want = expected.get(f);
+    if (want && want.dot(f.normal) < 0) mesh.reverseFace(f);
     if (!mesh.isPlanar(f)) foldFace(mesh, f);
   }
 }
