@@ -42,6 +42,14 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
   Or select the path first (edges, or a face for its outline), pick the tool and click the profile. The result
   shows while hovering. A profile drawn on a solid's face adds to it when swept outward and cuts when swept
   inward; a loose profile starting inside a solid cuts a groove. Tap Ctrl to switch Auto / Add / Cut.
+- `K` Fillet / `Shift+K` Chamfer (toolbar / Tools menu): round or bevel edges of solids, e.g. for stronger,
+  better-printing parts. Hover an edge (just that edge), a face (its edges) or a group (all its sharp edges) to
+  see the result, click to apply. Or select edges, faces or groups first, pick the tool and press Enter (or type
+  a value, which applies at once). Type the radius/distance (`2`, `2mm`, `0.1"`) and for fillets the segments
+  per arc (`12s`, default 8), e.g. `3, 12s`; type again right after to change it. Concave (inside) edges get
+  material added, convex edges cut. Where three filleted edges meet at a corner it is rounded like a ball;
+  chamfers meet in a mitre. A size too large for the neighbouring faces is refused with the largest that fits.
+  Only edges between two faces of a closed solid work (loose and open edges are refused).
 - `M` Move: moves the selection (or what's under the cursor). Tap Ctrl to copy;
   after a copy type `x5` for an array or `/5` to divide.
 - `Q` Rotate: click center, click reference, click/type angle (snaps to 15°). Arrow keys pick the axis.

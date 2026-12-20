@@ -391,7 +391,47 @@ Measurements box wired to the parser. Deploy instructions.
 - Dimensions and text labels, tags (layers), outliner.
 - Face styles: shaded, X-ray, hidden line, back-edges.
 - 3MF and OBJ export.
-- Fillet/chamfer helpers (nice-to-have for print parts).
+- Fillet/chamfer helpers ✅ (see below).
+
+#### Fillet and Chamfer ✅
+- **Fillet** (`K`) and **Chamfer** (`Shift+K`) (no SketchUp defaults; toolbar + Tools menu;
+  `solids/fillet.ts`, `tools/EdgeTreatmentTool.ts`). Targets: hovered edge / face (its sharp edges) /
+  group (all its sharp edges of its definition), or the selection (edges, faces' edges, groups) applied
+  with Enter or a typed value. Typed size with the units parser, `Ns` segments for fillets (default 8),
+  live preview (cached per target and value), re-typing right after redoes it. One undo step (scope all
+  when a group's definition is changed); works in an open group.
+- Geometry (Manifold, lazy WASM as for M9): each edge between planar faces F1/F2 gets a prism whose
+  section is the setback triangle (chamfer: distance d along both faces) or the region between the edge
+  and a circular arc tangent to both faces (fillet: setback r/tan(α/2), any angle α). Convex edges:
+  the prism is subtracted; concave edges: added. Prisms reach 0.05 mm (or size/4) past the faces so no
+  skin is left. Each prism ends on the plane of the face the edge runs into (projected along the edge,
+  plus the lead into air when cutting / into material when adding, exact otherwise, so a fillet into a
+  wall stops flat against it); if that face only glances off (< 30° across, e.g. the first facet of an
+  earlier fillet) it stops square at the vertex. Several picked edges at a vertex: prisms overlap, so
+  chamfers meet in a **mitre** (bevel faces run on until they meet) and fillets meet like mitred
+  mouldings. Exactly three filleted edges at a three-face corner (all convex or all concave) also get the
+  **rolling-ball corner**: (corner block − hull of a spherical triangle patch whose sides match the edge
+  arcs), cut or added. Result rebuilt via `buildFromTriangles`; rounding edges (along the fillet axes
+  and on the balls) are made soft + smooth, edges along previously soft edges stay soft.
+- Size check before anything runs: every face next to a picked edge is inset by the setbacks (picked
+  edges) and checked that no inset edge turns over and no inset edges cross; refused with the largest
+  size that fits (bisection). Manifold guarantees a closed solid, so too-large sizes can't produce
+  self-intersections; the check is about sensible geometry.
+- Tests (`solids/fillet.test.ts`): single 90° edge chamfer (0.5·d²·L) and fillet ((1−π/4)·r²·L on the
+  polygon), non-90° prism edge, concave L edge (fillet + chamfer), fillet into a wall, two edges at a
+  corner (mitre: −d³/3 overlap), top-face chain, all 12 box edges chamfered (abc − 2d²(a+b+c) + 6d³) and
+  filleted (rounded-box formula), pocket with concave ball corners (half a rounded box), cylinder rim
+  (Pappus on the mitred polygon), an edge ending where a fillet starts, size refusal with max, free/open
+  edges, undo/redo, selected group and open group, STL export volume, 60 random prisms/picks.
+  Browser-checked: drawn box, hover/click fillet, type `4mm, 12s` to redo, chamfer, too-large message,
+  STL export volume = model volume, all 12 edges with ball corners.
+- Not yet: **variable radius** fillets, **face blends** (fillets between curved surfaces / setback
+  blends where fillets of different sizes meet), corner patches where 4+ edges or mixed convex/concave
+  edges meet (they meet as the prisms intersect), chamfer corner caps (mitre only), different distances
+  on the two faces, edges between curved (soft) surfaces as one curve (each facet edge is its own
+  prism), keeping curve ids / colours on the rebuilt solid. Checks don't look for the rounding hitting
+  other features of the part away from the two faces (Manifold keeps it a valid solid, but it may cut
+  into them). A component's definition changes for all its copies.
 
 ### Release
 - Name: ShapeUp3d ✅. README with screenshots, contribution guide, GitHub repo,
