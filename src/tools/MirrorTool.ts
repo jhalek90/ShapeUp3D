@@ -195,6 +195,7 @@ export class MirrorTool implements Tool {
       return;
     }
     // Infer against the model as it was, so the preview doesn't snap to itself.
+    if (!this.ctx.model.previewing) this.ctx.model.beginPreview();
     this.ctx.model.showPreview();
     const from = this.points[this.points.length - 1];
     this.current = this.ctx.inference.infer({ x: e.x, y: e.y, ray: this.ctx.viewport.ray(e.ndc), from });
