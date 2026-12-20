@@ -41,15 +41,21 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
 - `Space` Select: click, double/triple-click, drag boxes; Ctrl add, Shift toggle. `Delete` erases.
 - `E` Eraser: click/drag over edges. Shift hides, Ctrl softens.
 - `S` Scale: drag a grip on the selection's box (corners uniform), or type a factor / size like `50mm`.
-- `T` Tape Measure: measure; from an edge leaves a parallel guide, from a point a guide point. Protractor makes angled guides.
+- `T` Tape Measure: measure; from an edge leaves a parallel guide, from a point a guide point; Ctrl = measure only.
+- Protractor (toolbar): click a center and a baseline, then click or type an angle for an angled guide line.
 - Groups: select, `Ctrl+G` (group) or `G` (component). Double-click to edit inside, `Esc` or click outside to close. Edit → Explode.
+- Solid tools (Tools menu): `U` Union, `B` Subtract, `I` Intersect. Click the first group/component, then the
+  second (Subtract cuts the second out of the first). Union and Intersect also work at once on two or more
+  selected groups. The result is a new group named after the first; tap Ctrl (or Tools → Keep Originals) to
+  keep the originals. Parts must be watertight; if not, you are told which one and can Show problems.
 - File → Export STL… (`Ctrl+E`): checks the model is watertight first (and can fix reversed faces). File → Import STL…: brings an STL in as editable faces in a group.
 - File menu: New, Open (`Ctrl+O`), Save (`Ctrl+S`), Save As (`Ctrl+Shift+S`). Work is autosaved in the browser and restored on reload.
 - `Ctrl+Z` / `Ctrl+Y` undo / redo, `Ctrl+A` select all, `Ctrl+Shift+A` select none
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The solid tools use [Manifold](https://github.com/elalish/manifold) (`manifold-3d`,
+Apache-2.0), loaded on first use and bundled locally (no CDN); see [NOTICE](NOTICE).
 
 ShapeUp3d is an independent project, not affiliated with or endorsed by Trimble or SketchUp.
 SketchUp is a trademark of Trimble Inc.

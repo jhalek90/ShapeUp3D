@@ -20,6 +20,7 @@ import { ScaleTool } from '../tools/ScaleTool';
 import { TapeMeasureTool } from '../tools/TapeMeasureTool';
 import { GuideRenderer } from '../viewport/GuideRenderer';
 import { SelectTool } from '../tools/SelectTool';
+import { SolidTool, solidOptions } from '../tools/SolidTool';
 import type { ToolContext } from '../tools/Tool';
 import { ToolManager } from '../tools/ToolManager';
 import { Menu, type MenuItem } from '../ui/Menu';
@@ -32,6 +33,7 @@ import { ModelRenderer } from '../viewport/ModelRenderer';
 import { Overlay } from '../viewport/Overlay';
 import { Viewport } from '../viewport/Viewport';
 import { DocumentController } from './DocumentController';
+import { SolidController } from './SolidController';
 import { StlController } from './StlController';
 import { Selection } from './Selection';
 
@@ -49,6 +51,7 @@ export class App {
   private readonly shortcuts: Record<string, () => void>;
   readonly document: DocumentController;
   readonly stl: StlController;
+  readonly solids: SolidController;
 
   constructor() {
     this.viewport = new Viewport(byId('viewport'), this.camera);
@@ -98,6 +101,9 @@ export class App {
       new ScaleTool(),
       new TapeMeasureTool(),
       new ProtractorTool(),
+      new SolidTool('union', 'union', 'U', (op, insts) => this.solids.run(op, insts)),
+      new SolidTool('subtract', 'subtract', 'B', (op, insts) => this.solids.run(op, insts)),
+      new SolidTool('intersect', 'intersect', 'I', (op, insts) => this.solids.run(op, insts)),
       new OrbitTool(),
       new PanTool(),
       new ZoomTool(),
@@ -119,6 +125,9 @@ export class App {
       Q: () => this.tools.activate('rotate'),
       S: () => this.tools.activate('scale'),
       T: () => this.tools.activate('tape'),
+      U: () => this.tools.activate('union'),
+      B: () => this.tools.activate('subtract'),
+      I: () => this.tools.activate('intersect'),
       Delete: () => this.eraseSelection(),
       G: () => this.makeGroup('component'),
       'Ctrl+G': () => this.makeGroup('group'),
@@ -154,6 +163,7 @@ export class App {
       (text) => this.statusBar.setHint(text),
       () => this.zoomExtents(),
     );
+    this.solids = new SolidController(this.model, this.selection, this.stl, (text) => this.statusBar.setHint(text));
     this.statusBar.onUnitsChange = (unit) => {
       this.format.unit = unit;
       this.document.markDirty();
@@ -321,6 +331,21 @@ export class App {
       ],
       'left',
     );
+    const toolsMenu = new Menu(
+      'Tools',
+      [
+        { label: 'Union', shortcut: 'U', run: () => this.tools.activate('union') },
+        { label: 'Subtract', shortcut: 'B', run: () => this.tools.activate('subtract') },
+        { label: 'Intersect', shortcut: 'I', run: () => this.tools.activate('intersect') },
+        { separator: true },
+        {
+          label: 'Keep Originals (Ctrl in tool)',
+          run: () => (solidOptions.keepOriginals = !solidOptions.keepOriginals),
+          checked: () => solidOptions.keepOriginals,
+        },
+      ],
+      'left',
+    );
     const fileMenu = new Menu(
       'File',
       [
@@ -338,6 +363,7 @@ export class App {
     return [
       { type: 'menu', menu: fileMenu },
       { type: 'menu', menu: editMenu },
+      { type: 'menu', menu: toolsMenu },
       { type: 'separator' },
       { type: 'tool', id: 'select' },
       { type: 'tool', id: 'eraser' },
