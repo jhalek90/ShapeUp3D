@@ -125,7 +125,7 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 | O | Orbit | H | Pan |
 | Z | Zoom | Shift+Z | Zoom extents |
 | G | Make group/component | Ctrl+Z / Ctrl+Y | Undo / Redo |
-| U / B / I | Union / Subtract / Intersect | | |
+| U / B / I | Union / Subtract / Intersect | W | Follow Me (no SketchUp default) |
 
 Mouse: middle-drag orbit, Shift+middle-drag pan, wheel zooms toward cursor.
 Arrow keys lock inference axes (→ red, ← green, ↑ blue, ↓ parallel/perpendicular);
@@ -272,9 +272,41 @@ Measurements box wired to the parser. Deploy instructions.
   edit) and skips parts far from the cursor; ~10 ms per hover over a 20k-face part.
 - Not yet: 3MF export (M10). Open-edge repair came in M9b (Solid Inspector).
 
-### M8 — Follow Me
-- Extrude a face along a path (edges or a face's perimeter), incl. lathe-style
-  revolve around a circle path.
+### M8 — Follow Me ✅
+- **Follow Me** (`W`; SketchUp has no default key; toolbar + Tools menu; `core/followme.ts` geometry,
+  `solids/sweep.ts` merging, `tools/FollowMeTool.ts`): click the profile face, then the path. One edge
+  picks its whole curve (circle/arc) or the unambiguous chain of loose edges it starts; Alt+click a face
+  follows its outer loop; Shift+click a straight edge revolves around it (typed angle `90`, segments `12s`,
+  default 360° / 24; re-typing right after redoes it). Pre-selected path (edges, or one face = its
+  outline) then click the profile. Live preview while hovering (cached per candidate). Ctrl tap: Auto /
+  Add / Cut. One undo step; works in an open group (active mesh, world coordinates).
+- Geometry: one cross-section per path vertex. Open path: starts at the end nearest the profile, the
+  first section is the profile itself, each next one is carried along the segment onto the mitre plane
+  (bisector) at the next vertex; the end cap lies in the profile's plane turned as the path turned (one
+  straight edge = a plain extrusion). Closed path: starts at the vertex nearest the profile; the profile is
+  slid onto that vertex's mitre plane along the path edge it crosses most squarely (a chamfer profile at a
+  box corner keeps its size). Revolve = the profile rotated in equal steps. Sections are joined into
+  triangles and rebuilt with `buildFromTriangles` (welded, coplanar merged); edges along curved path
+  parts or curved profile parts are soft + smooth. Straight-through points are dropped first.
+- Refused with a plain message (nothing changes): profile lying along the path, path doubling back,
+  profile too big for a bend (a section point would move backwards = the sweep folds over), revolve
+  profile crossing the axis or lying flat around it, results that don't rebuild as a clean solid.
+- Merging (Manifold, `booleanMeshTriangles`): a profile that is a face of a closed solid merges when the
+  sweep leaves the solid and cuts when it goes in (probe just past the profile); the cutter then starts
+  0.05 mm outside the face so no skin is left. A loose profile whose sweep overlaps closed solids in the
+  same context merges with them, or cuts them when the profile itself starts inside one (a groove). Solid
+  meshes touched are rebuilt from triangles (curve ids lost, soft edges kept). The profile is used up; the
+  path's loose edges stay; a loose face bounded only by the path (the disc of a drawn circle) is used up.
+- Tests (`solids/sweep.test.ts`): box, mitred L (= area × centre-line), torus (Pappus on the polygons),
+  washer by circle path and by axis, cylinder, cone, partial revolve, tube (profile with a hole), boss
+  merge, pocket cut, cylinder groove cut / ring add, box chamfer by face outline, free sweep beside a
+  solid, undo, open group, STL round trip, 300 random sweeps/revolves, 40 random bosses/pockets/grooves.
+  Browser-checked: rectangle + Circle-tool path → ring (STL volume = analytic), Alt+click chamfer + undo.
+- Not yet: variable-section sweeps (scaling along the path), twist, sweeping several faces at once,
+  helix/threads, drag-along-the-path partial sweeps (SketchUp's drag mode; here the whole chain is used),
+  keeping curve ids on caps, profile edges that are split by other geometry while drawing (the profile
+  is whatever face the drawing made). Loose path edges that end up lying on the result's faces stay
+  loose lines there; they don't split those faces.
 
 ### M9 — Solid tools ✅
 **Part 1 (M9a) ✅ — Manifold + Union / Subtract / Intersect**

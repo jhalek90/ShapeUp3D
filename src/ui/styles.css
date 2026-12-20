@@ -164,6 +164,8 @@ body {
 
 #status-hint {
   flex: 1;
+  /* Long hints are cut off with … instead of widening the whole page. */
+  min-width: 0;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;

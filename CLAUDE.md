@@ -25,10 +25,11 @@ Run `npx tsc --noEmit`, `npx vitest run` and `npm run build` before calling anyt
   - `pushpull.ts`, `transform.ts` (move/rotate/scale/copy of vertices), `curves.ts`
     (circle/arc/polygon/offset), `groups.ts`, `scene.ts` (world-space snap geometry),
     `stl.ts` / `importMesh.ts` / `solid.ts` (STL I/O, watertight checks), `inspect.ts`
-    (Solid Inspector checks and fixes), `intersect.ts` (face/face intersection, Intersect Faces).
+    (Solid Inspector checks and fixes), `intersect.ts` (face/face intersection, Intersect Faces),
+    `followme.ts` (Follow Me sections: mitred sweeps, revolve).
   - `affine.ts` = the `Transform` class (named so it doesn't collide with `transform.ts`).
 - `src/solids/` — Manifold bridge (lazy-loaded WASM) and solid tools (booleans, Trim, Split,
-  Outer Shell); no three.js. Results are
+  Outer Shell, Follow Me merging in `sweep.ts`); no three.js. Results are
   rebuilt via `core/importMesh.ts`.
 - `src/inference/InferenceEngine.ts` — snapping (endpoints, midpoints, edges, faces, axes,
   intersections, guides, locks).
@@ -78,6 +79,8 @@ Ask the user before touching the server.
 - `manifold-3d` is pinned (exact version) and must only be imported dynamically via
   `src/solids/manifold.ts` so the WASM stays out of the startup bundle; booleans run
   Manifold with precision = TOL relative to the model size (see PLAN M9a).
-- Solid-tool shortcuts: U Union, B Subtract, I Intersect; Trim/Split/Outer Shell have none (SketchUp has no defaults for these).
+- Solid-tool shortcuts: U Union, B Subtract, I Intersect; Trim/Split/Outer Shell have none (SketchUp has no defaults for these). Follow Me is W (also no SketchUp default).
+- `buildFromTriangles` (STL import path) can fail on collinear outline points and on some re-triangulated annuli: feed it clean triangles (Follow Me drops straight-through points first) and check results with `analyzeMesh` on the mesh itself, not on a re-import of its triangles.
+- Long status hints must stay short-ish; `#status-hint` has `min-width: 0` so it ellipsizes instead of widening the page (a wide page shifts every click in headless tests).
 - In tests, change an instance's transform inside `model.transact`, or `model.toJSON()` returns stale cached JSON.
 - Vite dev: browser scripts can `await import('/src/core/…ts')` to build test geometry with the app's own modules.

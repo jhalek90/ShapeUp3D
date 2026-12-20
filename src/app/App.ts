@@ -8,6 +8,7 @@ import { InferenceEngine, viewFromCamera } from '../inference/InferenceEngine';
 import { ArcTool } from '../tools/ArcTool';
 import { CircleTool } from '../tools/CircleTool';
 import { EraserTool } from '../tools/EraserTool';
+import { FollowMeTool } from '../tools/FollowMeTool';
 import { LineTool } from '../tools/LineTool';
 import { MoveTool } from '../tools/MoveTool';
 import { OrbitTool, PanTool, ZoomTool } from '../tools/navigationTools';
@@ -99,6 +100,7 @@ export class App {
       new CircleTool('polygon', 'Polygon', undefined, 'polygon', 6),
       new OffsetTool(),
       new PushPullTool(),
+      new FollowMeTool(),
       new MoveTool(),
       new RotateTool(),
       new ScaleTool(),
@@ -127,6 +129,8 @@ export class App {
       C: () => this.tools.activate('circle'),
       F: () => this.tools.activate('offset'),
       P: () => this.tools.activate('pushpull'),
+      // SketchUp has no default for Follow Me; W was free ("sweep").
+      W: () => this.tools.activate('followme'),
       M: () => this.tools.activate('move'),
       Q: () => this.tools.activate('rotate'),
       S: () => this.tools.activate('scale'),
@@ -350,6 +354,8 @@ export class App {
     const toolsMenu = new Menu(
       'Tools',
       [
+        { label: 'Follow Me', shortcut: 'W', run: () => this.tools.activate('followme') },
+        { separator: true },
         { label: 'Union', shortcut: 'U', run: () => this.tools.activate('union') },
         { label: 'Subtract', shortcut: 'B', run: () => this.tools.activate('subtract') },
         { label: 'Intersect', shortcut: 'I', run: () => this.tools.activate('intersect') },
@@ -396,7 +402,7 @@ export class App {
       { type: 'tool', id: 'polygon' },
       { type: 'separator' },
       { type: 'tool', id: 'pushpull' },
-      { type: 'soon', label: 'Follow Me' },
+      { type: 'tool', id: 'followme' },
       { type: 'tool', id: 'offset' },
       { type: 'separator' },
       { type: 'tool', id: 'move' },
