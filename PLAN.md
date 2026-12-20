@@ -396,6 +396,7 @@ Measurements box wired to the parser. Deploy instructions.
 - Face styles: shaded, X-ray, hidden line, back-edges.
 - 3MF and OBJ export.
 - Fillet/chamfer helpers ✅ (see below).
+- Print helpers ✅ (see below).
 
 #### Fillet and Chamfer ✅
 - **Fillet** (`K`) and **Chamfer** (`Shift+K`) (no SketchUp defaults; toolbar + Tools menu;
@@ -474,6 +475,48 @@ Measurements box wired to the parser. Deploy instructions.
   reference edge / tracked points are taken immediately on hover (no pause needed) and kept until
   replaced; no tangent inference for the 3-point arc or for continuing from an arc's end in the Line
   tool; Flip Along on several groups with "own axes" flips each about its own centre.
+
+#### Print helpers ✅
+- **Print menu** (`app/PrintController.ts`): Offset Faces (tool), Offset Solid…, Shell / Hollow…, Wall
+  Thickness Check…, Overhang Check…, Clear Print Overlays. Settings last for the session only; nothing is
+  written to the `.su3d` format (unchanged, so old and new files open in both). Check overlays
+  (`viewport/PrintOverlay.ts`, red thin walls / orange overhangs, plus a line at the thinnest wall) clear
+  when the model changes.
+- **Offset Faces** (`core/offsetFaces.ts`, `tools/OffsetFacesTool.ts`): each corner of the moved faces is
+  solved so every moved face's plane shifts by d while every neighbouring face keeps its plane (smallest
+  move satisfying n·x = d / 0, rows orthogonalized; disagreeing rows = refused, e.g. a cone tip or half a
+  split flat face). No new faces, face ids kept, circle curve info refitted (a bore keeps its center and
+  gets the new radius). Hover picks a face plus everything joined across soft edges. Sign follows the face
+  normal (push/pull convention): negative widens a hole. Refuses edges turning over, faces flipping,
+  corners meeting, corners moving > 20·d.
+- **Offset Solid / Shell** (`solids/printOffset.ts`, Manifold): grow = Minkowski sum with a ball,
+  shrink = Minkowski difference (true offsets: faces move by d, grown convex edges/corners rounded with
+  radius d, shrunk convex corners stay sharp). Ball faceting ≤ 0.01 mm (or 2% of d), 8..32 segments.
+  Shell = body − (body shrunk by the wall), optional drain hole straight down under the void's floor.
+  Results are new groups (original removed unless kept), checked watertight + valid. Refused: not a
+  solid, d = 0, shrinking to nothing, wall ≥ half the smallest bounding-box size.
+  Speed: Manifold's Minkowski on non-convex parts runs per triangle: ~0.1 s for a box, ~0.8 s for a
+  plate with a 48-segment bore, ~12 s for an 8k-triangle part; the status bar says how long it took.
+- **Wall thickness** (`core/printChecks.ts`): triangles split into patches about the threshold across
+  (coarser if over 120k samples); from each patch center a ray goes straight in (against the normal) to
+  the first face it leaves through (BVH, flat arrays). ~0.3 s for a 46k-triangle part (68k rays, Node).
+- **Overhangs**: overhang angle = asin(−n·up); faces beyond the limit need support unless flat on the
+  bed (within ~1° of flat at the lowest level). Ranking of the six axis orientations: least support area,
+  ties (within 1% of the surface) by most bed area; also counts separate flat faces on the bed.
+- Tests: `solids/printOffset.test.ts` (box grow vs Steiner formula, exact box shrink, 24-gon cylinder vs
+  Steiner from its own edges/dihedrals, plate bore widening by shrinking, refusals, undo/redo, shell =
+  outer − inner exactly, cylinder shell + drain hole, drain hole under a U-shaped void, too-thick wall),
+  `core/offsetFaces.test.ts` (box top, bore widened exactly with refitted radius, refusals, undo/redo),
+  `core/printChecks.test.ts` (plate, tube, 46k-triangle timing, box/bridge/pyramids, Γ-shape best
+  orientation). Browser-checked (headless, plate with a bore + a bridge): Offset Faces −0.5 then retyped
+  −0.8, wall check flags the 1.24 mm web red, overhang check shades the span underside (288 mm²) and
+  suggests flipping it, Offset Solid +0.2, Shell 1.5 mm with drain hole (watertight), refusal, undo.
+- Not yet: **support generation**, **tolerance compensation by feature type** (e.g. holes +x, pegs −y
+  automatically), sharp (mitred) outward offsets, offsetting faces of a group without opening it,
+  orientations other than the six axes (or rotating the part for you), wall check in a Web Worker,
+  bridging-aware overhangs (short bridges flagged like any overhang), heat-map colours by thickness.
+  The wall check measures straight through along the normal only (a thin fin seen edge-on reads as
+  thick), and the drain hole only goes straight down (−Z).
 
 ### Release
 - Name: ShapeUp3d ✅. README with screenshots, contribution guide, GitHub repo,

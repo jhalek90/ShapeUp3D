@@ -32,7 +32,7 @@ export const SOLID_NAMES: Record<SolidOp, string> = {
 export const BOOLEAN_NAMES: Record<BooleanOp, string> = SOLID_NAMES;
 
 /** One mesh of a body (the group's own, or a nested group's), with its transform to world coordinates. */
-interface BodyPart {
+export interface BodyPart {
   mesh: Mesh;
   name: string;
   toWorld: Transform;
@@ -43,7 +43,7 @@ interface BodyPart {
  * The active mesh is in world coordinates (an open group's geometry is moved into
  * world space while it's edited), so an instance's transform leads to world space.
  */
-function bodyParts(model: Model, inst: Instance): BodyPart[] {
+export function bodyParts(model: Model, inst: Instance): BodyPart[] {
   const out: BodyPart[] = [];
   const walk = (i: Instance, parent: Transform, seen: readonly number[]) => {
     const def = model.definitions.get(i.definition);
@@ -250,7 +250,7 @@ export function booleanMeshTriangles(api: ManifoldToplevel, op: BooleanOp, a: re
 }
 
 /** Builds triangles into a new group placed at their low corner (as Make Group does); throws if it isn't a clean solid. */
-function addResultGroup(model: Model, mesh: Mesh, tris: Triangle[], name: string, opName: string): Instance {
+export function addResultGroup(model: Model, mesh: Mesh, tris: Triangle[], name: string, opName: string): Instance {
   const corner = tris.reduce(
     (c, t) => t.reduce((m, p) => new Vec3(Math.min(m.x, p.x), Math.min(m.y, p.y), Math.min(m.z, p.z)), c),
     new Vec3(Infinity, Infinity, Infinity),
@@ -322,7 +322,7 @@ export function meshToManifold(api: ManifoldToplevel, mesh: Mesh, label: string)
 }
 
 /** A body mesh as a Manifold, in world coordinates. Throws a readable error if it's not a clean solid. */
-function toManifold(api: ManifoldToplevel, part: BodyPart, bodyLabel: string): Manifold {
+export function toManifold(api: ManifoldToplevel, part: BodyPart, bodyLabel: string): Manifold {
   const index = new Map<Vertex, number>();
   const pos: number[] = [];
   const tri: number[] = [];

@@ -57,6 +57,21 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
   material added, convex edges cut. Where three filleted edges meet at a corner it is rounded like a ball;
   chamfers meet in a mitre. A size too large for the neighbouring faces is refused with the largest that fits.
   Only edges between two faces of a closed solid work (loose and open edges are refused).
+- **Print menu** (helpers for 3D printing; results are not saved in the file):
+  - Offset Faces: move faces along their normals by a typed distance to tune a fit. Hover a face (a curved
+    surface such as a bore is taken whole) and click, or select faces and press Enter. Negative moves faces
+    into the part, so `-0.15` widens a hole by 0.15 mm all round; positive adds material. Neighbouring faces
+    stretch to follow; type again right after to change it.
+  - Offset Solid…: grow (`0.2`) or shrink (`-0.2`) a selected group/component by a print clearance, as a new
+    group (optionally keeping the original). Every surface moves by the distance; grown outside corners come out
+    slightly rounded.
+  - Shell / Hollow…: hollow a selected solid with a typed wall (e.g. `2`), optionally with a drain hole through
+    the bottom. Refused when the wall is half the part's smallest size or more.
+  - Wall Thickness Check…: shows walls thinner than a threshold in red (presets 0.8 / 1.2 mm for a 0.4 mm
+    nozzle with 2 / 3 walls), reports the thinnest wall and where, with Zoom to.
+  - Overhang Check…: for a print direction (±X/±Y/±Z up, or the selected face down on the bed) shades faces
+    leaning out more than the limit (default 45° from vertical) orange, reports the support and bed areas,
+    and ranks the six axis orientations by the support they need.
 - `M` Move: moves the selection (or what's under the cursor). Tap Ctrl to copy;
   after a copy type `x5` for an array or `/5` to divide.
 - `Q` Rotate: click center, click reference, click/type angle (snaps to 15°). Arrow keys pick the axis.
