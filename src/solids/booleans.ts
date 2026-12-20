@@ -222,6 +222,33 @@ export function solidOperation(
   }
 }
 
+/**
+ * A boolean on plain meshes already in world coordinates (`a` combined, then with
+ * `b`), returning the result's triangles (empty if nothing is left). Used by
+ * Follow Me to merge a sweep into the solid it touches. Throws on kernel errors.
+ */
+export function booleanMeshTriangles(api: ManifoldToplevel, op: BooleanOp, a: readonly Mesh[], b: Mesh): Triangle[] {
+  const owned: Manifold[] = [];
+  const keep = <T extends Manifold>(m: T): T => (owned.push(m), m);
+  try {
+    let scale = 1;
+    for (const m of [...a, b]) for (const v of m.vertices.values()) scale = Math.max(scale, Math.abs(v.pos.x), Math.abs(v.pos.y), Math.abs(v.pos.z));
+    const precision = Math.max(TOL / scale, api.MIN_RELATIVE_PRECISION);
+    const body = (m: Mesh, label: string) => keep(keep(toManifold(api, { mesh: m, name: label, toWorld: Transform.IDENTITY }, label)).withPrecision(precision));
+    const pieces = a.map((m) => body(m, 'The solid'));
+    const A = pieces.length === 1 ? pieces[0]! : keep(keep(api.Manifold.union(pieces)).withPrecision(precision));
+    const B = body(b, 'The sweep');
+    const result = keep(op === 'union' ? api.Manifold.union([A, B]) : op === 'subtract' ? A.subtract(B) : A.intersect(B));
+    const status = result.status();
+    if (status !== 'NoError') throw new Error(`The solid kernel couldn't do this (${status}).`);
+    if (result.isEmpty()) return [];
+    const m = result.getMesh64();
+    return trianglesOf(m.vertProperties, m.numProp, m.triVerts);
+  } finally {
+    for (const m of new Set(owned)) m.delete();
+  }
+}
+
 /** Builds triangles into a new group placed at their low corner (as Make Group does); throws if it isn't a clean solid. */
 function addResultGroup(model: Model, mesh: Mesh, tris: Triangle[], name: string, opName: string): Instance {
   const corner = tris.reduce(
