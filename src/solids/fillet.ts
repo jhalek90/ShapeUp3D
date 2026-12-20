@@ -169,8 +169,12 @@ interface EndCap {
   lead: number;
 }
 
-/** Where the prism for edge g ends at vertex v: on the plane of the face the edge runs into. */
-function endCap(g: EdgeGeom, v: Vertex, lead: number): EndCap {
+/**
+ * The face edge g runs into at vertex v (the one most across it), or null when there
+ * is none or it only glances off (less than 30° across, e.g. the first facet of a
+ * fillet the edge ends at): then the prism stops square at v.
+ */
+function capFace(g: EdgeGeom, v: Vertex): Face | null {
   const out = v === g.b ? g.d : g.d.negate();
   let best: Face | null = null;
   let bestDot = 0;
@@ -184,7 +188,14 @@ function endCap(g: EdgeGeom, v: Vertex, lead: number): EndCap {
       }
     }
   }
-  if (!best || bestDot < 0.05) return { point: v.pos, normal: out, lead: 0 };
+  return best && bestDot >= 0.5 ? best : null;
+}
+
+/** Where the prism for edge g ends at vertex v: on the plane of the face the edge runs into. */
+function endCap(g: EdgeGeom, v: Vertex, lead: number): EndCap {
+  const out = v === g.b ? g.d : g.d.negate();
+  const best = capFace(g, v);
+  if (!best) return { point: v.pos, normal: out, lead: 0 };
   const beyondAir = best.normal.dot(out) > 0;
   // Cutting: run on into air (nothing more to remove there). Adding: run on into material (nothing to add).
   const runOn = g.convex ? beyondAir : !beyondAir;
@@ -201,6 +212,12 @@ function endCap(g: EdgeGeom, v: Vertex, lead: number): EndCap {
  */
 function sizeFits(geoms: readonly EdgeGeom[], size: number): boolean {
   const setbacks = new Map<Face, Map<Edge, number>>();
+  const geomOf = new Map(geoms.map((g) => [g.edge, g]));
+  /** A picked edge that stops square at v (see capFace). */
+  const square = (e: Edge | undefined, v: Vertex) => {
+    const g = e && geomOf.get(e);
+    return !!g && capFace(g, v) === null;
+  };
   for (const g of geoms) {
     for (const f of [g.f1, g.f2]) {
       let m = setbacks.get(f);
@@ -229,12 +246,21 @@ function sizeFits(geoms: readonly EdgeGeom[], size: number): boolean {
         const tip = proj.to2D(a3.add(in3));
         const nx = tip.x - p.x;
         const ny = tip.y - p.y;
-        return { p: { x: p.x + nx * t, y: p.y + ny * t }, dx: dx / len, dy: dy / len, len, t, nx, ny };
+        return { p: { x: p.x + nx * t, y: p.y + ny * t }, dx: dx / len, dy: dy / len, len, t, nx, ny, e };
       });
+      /** Unpicked edges next to a picked edge that stops square: the strip ends across them, not along them. */
+      const passed = new Set<number>();
       const inset: Vec2[][] = []; // new points at the start of each edge (one or two)
       for (let i = 0; i < m; i++) {
         const prev = lines[(i - 1 + m) % m]!;
         const cur = lines[i]!;
+        const v = loop[i]!;
+        if ((prev.t > 0) !== (cur.t > 0) && square(prev.t > 0 ? prev.e : cur.e, v)) {
+          const sel = prev.t > 0 ? prev : cur;
+          inset.push([{ x: pts[i]!.x + sel.nx * sel.t, y: pts[i]!.y + sel.ny * sel.t }]);
+          passed.add(prev.t > 0 ? i : (i - 1 + m) % m);
+          continue;
+        }
         const cross = prev.dx * cur.dy - prev.dy * cur.dx;
         if (Math.abs(cross) < 1e-9) {
           // Straight through: a step if the setbacks differ.
@@ -252,7 +278,7 @@ function sizeFits(geoms: readonly EdgeGeom[], size: number): boolean {
         const end = inset[(i + 1) % m]![0]!;
         // An edge whose inset turned around (or shrank to nothing) means the strips overran.
         const along = (end.x - start.x) * cur.dx + (end.y - start.y) * cur.dy;
-        if (cur.t > 0 || lines[(i - 1 + m) % m]!.t > 0 || lines[(i + 1) % m]!.t > 0) {
+        if (!passed.has(i) && (cur.t > 0 || lines[(i - 1 + m) % m]!.t > 0 || lines[(i + 1) % m]!.t > 0)) {
           if (along < Math.min(TOL, cur.len * 1e-6)) return false;
         }
         segs.push({ p: start, q: end, loop: loopNo, idx: i, n: m });
@@ -302,7 +328,7 @@ function largestFit(geoms: readonly EdgeGeom[], tooBig: number): number {
   }
   if (lo <= 0) return 0;
   const p = Math.pow(10, Math.floor(Math.log10(lo)) - 2);
-  return Math.floor(lo / p) * p;
+  return Number((Math.floor(lo / p) * p).toPrecision(3));
 }
 
 // ---- Building the cutting and filling pieces -------------------------------------

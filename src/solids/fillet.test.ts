@@ -104,6 +104,21 @@ describe('chamfer and fillet: single edges', () => {
     expect(solidVolume(m2)).toBeCloseTo(base + 0.5 * 4 * 20, 6);
   });
 
+  it('an edge ending where an earlier fillet starts stops square there', () => {
+    const m = box();
+    run(m, [edgeAt(m, v(0, 0, 20), v(40, 0, 20))], fillet(4, 12));
+    const before = solidVolume(m);
+    // The front-right upright now ends at z = 16, where the fillet begins.
+    run(m, [edgeAt(m, v(40, 0, 0), v(40, 0, 16))], chamfer(2));
+    expect(solidVolume(m)).toBeCloseTo(before - 0.5 * 4 * 16, 6);
+    // The top face's remaining sharp edges (its front edge is now the fillet's soft tangent line).
+    const top = faceWithNormal(m, v(0, 0, 1), (f) => f.outer.some((p) => p.pos.y > 29));
+    const edges = edgesFromSelection(m, [top], []);
+    expect(edges.length).toBe(3);
+    run(m, edges, fillet(2));
+    solidVolume(m);
+  });
+
   it('a fillet running into a wall stops flat against it', () => {
     // Low step (z 0..10) in front of a tall part (x 30..40, z up to 30): the step's top-front edge ends at the wall.
     const m = prism([v(0, 0), v(40, 0), v(40, 20), v(0, 20)], 10);

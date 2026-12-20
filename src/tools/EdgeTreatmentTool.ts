@@ -3,6 +3,7 @@ import {
   DEFAULT_FILLET_SEGMENTS,
   edgesFromSelection,
   KIND_NAMES,
+  SizeTooLargeError,
   sharpEdges,
   targetMesh,
   treatTargets,
@@ -43,6 +44,8 @@ export class EdgeTreatmentTool implements Tool {
   private last: ToolPointerEvent | null = null;
   /** Targets from the selection when the tool started (applied with Enter or a click). */
   private preset: Pick | null = null;
+  /** What the last refresh found under the cursor (picked against the model without the preview). */
+  private hovered: Pick | null = null;
   private readonly cache = new Map<string, Preview>();
   private busy = false;
   /** The last applied pick, so typing a new value right after redoes it. */
@@ -78,6 +81,7 @@ export class EdgeTreatmentTool implements Tool {
   cancel(): void {
     this.ctx.model.endPreview();
     this.preset = null;
+    this.hovered = null;
     this.previous = null;
     this.ctx.highlight();
     this.prompt();
@@ -91,7 +95,9 @@ export class EdgeTreatmentTool implements Tool {
   pointerDown(e: ToolPointerEvent): void {
     if (e.button !== 0 || this.busy) return;
     this.last = e;
-    const pick = this.preset ?? this.pickUnderCursor();
+    // The view shows the preview, so pick against the model as it was.
+    this.refresh();
+    const pick = this.preset ?? this.hovered;
     if (pick) void this.commit(pick);
   }
 
@@ -158,6 +164,7 @@ export class EdgeTreatmentTool implements Tool {
     // Pick against the model as it was, not the preview.
     if (model.previewing) model.showPreview();
     const pick = this.preset ?? (this.last ? this.pickUnderCursor() : null);
+    this.hovered = pick;
     if (!pick) {
       if (model.previewing) model.endPreview();
       this.ctx.highlight();
@@ -204,7 +211,7 @@ export class EdgeTreatmentTool implements Tool {
         const r = treatTargets(api, mdl, pick.targets, this.options());
         out = { meshes: pick.targets.map((t) => [t.definitionId, targetMesh(mdl, t).toJSON()]), edges: r.edges };
       } catch (err) {
-        out = { error: (err as Error).message };
+        out = { error: this.message(err) };
       }
     }, { scope: 'all' });
     model.showPreview();
@@ -269,7 +276,8 @@ export class EdgeTreatmentTool implements Tool {
       const r = model.transact(this.name, (_m, mdl) => treatTargets(api, mdl, pick.targets, opts), { scope });
       this.previous = pick;
       this.preset = null;
-        this.cache.clear();
+      this.hovered = null;
+      this.cache.clear();
       this.ctx.selection.clear();
       this.ctx.highlight();
       const what = this.kind === 'fillet' ? 'Rounded' : 'Bevelled';
@@ -279,10 +287,18 @@ export class EdgeTreatmentTool implements Tool {
       );
       this.showValue();
     } catch (err) {
-      this.ctx.setStatus(`${this.name}: ${(err as Error).message}`);
+      this.ctx.setStatus(`${this.name}: ${this.message(err)}`);
     } finally {
       this.busy = false;
     }
+  }
+
+  /** An error for the status bar, with the largest size that fits in the user's units. */
+  private message(err: unknown): string {
+    if (err instanceof SizeTooLargeError && err.maxSize > 0) {
+      return err.message.replace(/about [\d.e+-]+ mm/, `about ${formatLength(err.maxSize, this.ctx.format)}`);
+    }
+    return (err as Error).message;
   }
 
   private sizeName(): string {
