@@ -261,12 +261,16 @@ export class Model {
     this.previewBase ??= this.toJSON();
   }
 
-  /** Restores the state from beginPreview, then applies `fn` (if given) on the active mesh. */
-  showPreview(fn?: (mesh: Mesh, model: Model) => void): void {
+  /**
+   * Restores the state from beginPreview, then applies `fn` (if given) on the active mesh.
+   * `scope: 'all'` when fn may change other meshes too (as in transact).
+   */
+  showPreview(fn?: (mesh: Mesh, model: Model) => void, options: TransactOptions = {}): void {
     if (!this.previewBase) return;
     this.load(this.previewBase);
     if (fn) {
       this.touch(this.active);
+      if (options.scope === 'all') this.touchAll();
       try {
         fn(this.active, this);
       } catch (err) {

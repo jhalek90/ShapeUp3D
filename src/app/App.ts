@@ -8,6 +8,7 @@ import { InferenceEngine, viewFromCamera } from '../inference/InferenceEngine';
 import { ArcTool } from '../tools/ArcTool';
 import { CircleTool } from '../tools/CircleTool';
 import { EraserTool } from '../tools/EraserTool';
+import { EdgeTreatmentTool } from '../tools/EdgeTreatmentTool';
 import { FollowMeTool } from '../tools/FollowMeTool';
 import { LineTool } from '../tools/LineTool';
 import { MoveTool } from '../tools/MoveTool';
@@ -101,6 +102,8 @@ export class App {
       new OffsetTool(),
       new PushPullTool(),
       new FollowMeTool(),
+      new EdgeTreatmentTool('fillet'),
+      new EdgeTreatmentTool('chamfer'),
       new MoveTool(),
       new RotateTool(),
       new ScaleTool(),
@@ -131,6 +134,9 @@ export class App {
       P: () => this.tools.activate('pushpull'),
       // SketchUp has no default for Follow Me; W was free ("sweep").
       W: () => this.tools.activate('followme'),
+      // No SketchUp defaults for these either; K was free.
+      K: () => this.tools.activate('fillet'),
+      'Shift+K': () => this.tools.activate('chamfer'),
       M: () => this.tools.activate('move'),
       Q: () => this.tools.activate('rotate'),
       S: () => this.tools.activate('scale'),
@@ -355,6 +361,8 @@ export class App {
       'Tools',
       [
         { label: 'Follow Me', shortcut: 'W', run: () => this.tools.activate('followme') },
+        { label: 'Fillet (round edges)', shortcut: 'K', run: () => this.tools.activate('fillet') },
+        { label: 'Chamfer (bevel edges)', shortcut: 'Shift+K', run: () => this.tools.activate('chamfer') },
         { separator: true },
         { label: 'Union', shortcut: 'U', run: () => this.tools.activate('union') },
         { label: 'Subtract', shortcut: 'B', run: () => this.tools.activate('subtract') },
@@ -403,6 +411,8 @@ export class App {
       { type: 'separator' },
       { type: 'tool', id: 'pushpull' },
       { type: 'tool', id: 'followme' },
+      { type: 'tool', id: 'fillet' },
+      { type: 'tool', id: 'chamfer' },
       { type: 'tool', id: 'offset' },
       { type: 'separator' },
       { type: 'tool', id: 'move' },
