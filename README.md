@@ -17,6 +17,8 @@ npm test           # run unit tests
 npm run build      # typecheck + production build into dist/
 ```
 
+Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run dev -- --host 127.0.0.1 > dev-server.log 2>&1' -WindowStyle Hidden`; stop it with `Stop-Process -Id (Get-NetTCPConnection -LocalPort 5173 -State Listen).OwningProcess` (`dev-server.log` is gitignored).
+
 ## Controls (so far)
 
 - Middle-drag: orbit around the point under the cursor
