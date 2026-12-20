@@ -16,7 +16,7 @@ import type { Triangle } from '../core/stl';
 import { loadManifold } from '../solids/manifold';
 import { offsetSolid, shellSolid } from '../solids/printOffset';
 import { selectRow, showDialog } from '../ui/Dialog';
-import { formatLength, parseLength, type LengthFormat } from '../units/length';
+import { formatLength, MM_PER_UNIT, parseLength, type LengthFormat } from '../units/length';
 import type { CameraController } from '../viewport/CameraController';
 import type { PrintOverlay } from '../viewport/PrintOverlay';
 import type { Selection } from './Selection';
@@ -197,7 +197,7 @@ export class PrintController {
     this.marks = r.from && r.to ? [[r.from, r.to, WALL_MARK]] : [];
     const f = (mm: number) => formatLength(mm, this.format);
     const where = r.from ? ` at ${this.point(r.from)}` : '';
-    const thinnest = Number.isFinite(r.thinnest) ? `Thinnest wall ~${f(r.thinnest)}${where}.` : 'No wall could be measured (is it a closed solid?).';
+    const thinnest = Number.isFinite(r.thinnest) ? `Thinnest wall ${f(r.thinnest)}${where}.` : 'No wall could be measured (is it a closed solid?).';
     const pct = r.totalArea > 0 ? (100 * r.thinArea) / r.totalArea : 0;
     const thin = r.thin.length ? `${area(r.thinArea)} (${pct.toFixed(pct < 1 ? 1 : 0)}% of the surface) is under ${f(t)}, shown red.` : `Nothing under ${f(t)}.`;
     const timing = `${r.samples.toLocaleString()} samples on ${target.triangles.length.toLocaleString()} triangles in ${(r.ms / 1000).toFixed(2)} s.`;
@@ -250,9 +250,11 @@ export class PrintController {
       ? `${label}: ${area(r.overhangArea)} overhangs more than ${a}° and needs support (shown orange); ${area(r.bedArea)} rests on the bed.`
       : `${label}: no overhangs beyond ${a}°; ${area(r.bedArea)} rests on the bed.`;
     const suggest = `Least support: ${best.label} (${area(best.overhangArea)} to support, ${area(best.bedArea)} on the bed in ${best.bedFaces} flat face${best.bedFaces === 1 ? '' : 's'}).`;
-    this.status(`${summary} ${suggest}`);
+    const short = r.overhang.length ? `${area(r.overhangArea)} needs support (orange), ${area(r.bedArea)} on the bed` : `no overhangs, ${area(r.bedArea)} on the bed`;
+    this.status(`Overhangs, ${label}: ${short}. Least support: ${best.label}.`);
     const report = document.createElement('div');
     this.note(report, summary, false);
+    this.note(report, suggest, false);
     this.note(report, `Downward faces beyond ${a}° in total: ${area(r.downwardArea)}; flat faces on the bed: ${r.bedFaces}.`, true);
     const table = document.createElement('table');
     table.className = 'print-table';
@@ -304,9 +306,11 @@ export class PrintController {
     return this.model.definitions.get(inst.definition)?.name ?? 'the group';
   }
 
+  /** "(1.2, 15.3, 1) mm" in the model's unit. */
   private point(p: Vec3): string {
-    const f = (x: number) => formatLength(x, { ...this.format, precision: Math.min(this.format.precision, 1) });
-    return `(${f(p.x)}, ${f(p.y)}, ${f(p.z)})`;
+    const k = MM_PER_UNIT[this.format.unit];
+    const f = (x: number) => String(Math.round((x / k) * 100) / 100);
+    return `(${f(p.x)}, ${f(p.y)}, ${f(p.z)}) ${this.format.unit}`;
   }
 
   private zoomTo(center: Vec3, radius: number): void {

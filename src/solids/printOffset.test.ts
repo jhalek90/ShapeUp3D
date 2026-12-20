@@ -9,6 +9,7 @@ import { drawPolyline } from '../core/ops';
 import { pushPull } from '../core/pushpull';
 import { analyzeMesh, isWatertight } from '../core/solid';
 import { triangulateFace } from '../core/triangulate';
+import { addResultGroup, trianglesOf } from './booleans';
 import { loadManifold, type ManifoldToplevel } from './manifold';
 import { offsetSolid, shellSolid } from './printOffset';
 
@@ -184,6 +185,18 @@ describe('Shell / hollow', () => {
     const removed = plainVol - vol;
     expect(removed).toBeGreaterThan(Math.PI * 1.5 ** 2 * 1.5 * 0.9);
     expect(removed).toBeLessThan(Math.PI * 1.5 ** 2 * 1.5 * 1.05);
+  });
+
+  it('drills the drain hole under the floor of a U-shaped void, not under its empty middle', () => {
+    const model = new Model();
+    const cube = (x: number, w: number, h: number) => api.Manifold.cube([w, 12, h]).translate([x, 0, 0]);
+    const u = api.Manifold.union([cube(0, 10, 30), cube(30, 10, 30), api.Manifold.cube([40, 12, 6]).translate([0, 0, 24])]);
+    const m = u.getMesh64();
+    const bridge = model.transact('Bridge', (mesh, mdl) => addResultGroup(mdl, mesh, trianglesOf(m.vertProperties, m.numProp, m.triVerts), 'Bridge', 'Bridge'), { scope: 'all' });
+    const plain = solidVolume(model, shell(model, bridge, 2).instance);
+    model.undo();
+    const drained = solidVolume(model, shell(model, bridge, 2, 3).instance);
+    expect(plain - drained).toBeGreaterThan(Math.PI * 1.5 ** 2 * 2 * 0.9);
   });
 
   it('refuses walls of half the smallest size or more', () => {

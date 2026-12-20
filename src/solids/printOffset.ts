@@ -135,10 +135,9 @@ export function shellSolid(api: ManifoldToplevel, model: Model, mesh: Mesh, inst
     if (inner.isEmpty() || inner.volume() < TOL) throw new Error(`A ${round(wall)} mm wall leaves no room inside ${name}: it is thinner than ${round(2 * wall)} mm everywhere.`);
     let cutter = inner;
     if (hole > 0) {
-      // Straight down from the lowest point of the void, through the bottom wall.
+      // Straight down from the floor of the void, through the bottom wall.
       const ib = inner.boundingBox();
-      const cx = (ib.min[0]! + ib.max[0]!) / 2;
-      const cy = (ib.min[1]! + ib.max[1]!) / 2;
+      const [cx, cy] = drainSpot(inner, ib.min[2]!);
       const bottom = min.z - 1;
       const height = ib.min[2]! - bottom + Math.min(wall, (ib.max[2]! - ib.min[2]!) / 2);
       const drill = keep(keep(api.Manifold.cylinder(height, hole / 2, hole / 2, Math.max(12, ballSegments(hole / 2)))).translate([cx, cy, bottom]));
@@ -152,6 +151,28 @@ export function shellSolid(api: ManifoldToplevel, model: Model, mesh: Mesh, inst
   } finally {
     for (const m of new Set(owned)) m.delete();
   }
+}
+
+/**
+ * Where to drill: under the middle of the void if its floor is there, else under
+ * the middle of the biggest floor triangle (a U-shaped void has no floor in the middle).
+ */
+function drainSpot(inner: Manifold, floorZ: number): [number, number] {
+  const m = inner.getMesh64();
+  const tris = trianglesOf(m.vertProperties, m.numProp, m.triVerts);
+  const floor = tris.filter((t) => t.every((p) => Math.abs(p.z - floorZ) < 1e-6 * Math.max(1, Math.abs(floorZ)) + TOL));
+  const b = inner.boundingBox();
+  const cx = (b.min[0]! + b.max[0]!) / 2;
+  const cy = (b.min[1]! + b.max[1]!) / 2;
+  const area = ([a, p, q]: [Vec3, Vec3, Vec3]) => Math.abs((p.x - a.x) * (q.y - a.y) - (q.x - a.x) * (p.y - a.y)) / 2;
+  const inside = ([a, p, q]: [Vec3, Vec3, Vec3]) => {
+    const s = (u: Vec3, v: Vec3) => (v.x - u.x) * (cy - u.y) - (v.y - u.y) * (cx - u.x);
+    const d = [s(a, p), s(p, q), s(q, a)];
+    return d.every((x) => x >= 0) || d.every((x) => x <= 0);
+  };
+  if (floor.length === 0 || floor.some(inside)) return [cx, cy];
+  const big = floor.reduce((x, t) => (area(t) > area(x) ? t : x));
+  return [(big[0].x + big[1].x + big[2].x) / 3, (big[0].y + big[1].y + big[2].y) / 3];
 }
 
 function round(x: number): number {
