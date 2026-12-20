@@ -1,4 +1,5 @@
-import { arcAround, arcPoints, arcThroughPoints, centerForRadius, drawCurve, type Arc } from '../core/curves';
+import * as THREE from 'three';
+import { arcAround, arcPoints, arcThroughPoints, centerForRadius, drawCurve, tangentCircleCenter, type Arc } from '../core/curves';
 import { Plane, TOL, Vec3 } from '../core/math';
 import { drawSegments } from '../core/ops';
 import { inferenceColor, AXIS_DIRS, type Axis, type Inference } from '../inference/InferenceEngine';
@@ -16,6 +17,8 @@ const SNAPS = new Set(['endpoint', 'midpoint', 'center', 'intersection', 'guide-
 /** Pie angles snap to multiples of this (radians) when within ANGLE_SNAP of one. */
 const ANGLE_STEP = Math.PI / 12;
 const ANGLE_SNAP = (2 * Math.PI) / 180;
+/** Pixels within which the 3-point arc's end snaps onto the tangent circle. */
+const TANGENT_PX = 8;
 
 /** The point the cursor means on `plane`: a snapped point projected onto it, else where the ray meets it. */
 function onPlane(inf: Inference, plane: Plane, ray: { origin: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } }): Vec3 {
@@ -37,6 +40,8 @@ function perpendicular(pick: Vec3, dir: Vec3, fallback: Vec3): Vec3 {
  * The arc lies on the face it starts on, else upright (arrow keys pick the axis
  * it bends around). Type "25r" while placing the end to fix the radius, "12s"
  * for the number of segments. Its centre is remembered ("Center" inference).
+ * Started at the free end of an edge or arc, the end snaps onto the circle that
+ * leaves the start tangent to it ("Tangent to Edge").
  */
 export class Arc3Tool implements Tool {
   readonly id = 'arc3';
@@ -49,6 +54,7 @@ export class Arc3Tool implements Tool {
   private mid: Vec3 | null = null;
   private radius: number | null = null;
   private arc: Arc | null = null;
+  private tangent = false;
   private lockedAxis: Axis | null = null;
   private current: Inference | null = null;
   private readonly locks = new InferenceLocks();
@@ -151,7 +157,8 @@ export class Arc3Tool implements Tool {
     if (this.arc) o.polyline(arcPoints(this.arc, this.segments), { color: '#111', width: 1.5 });
     else if (this.start && cur) o.line(this.start.point, this.mid ?? cur.point, { color: (!this.mid && inferenceColor(cur)) || '#111', width: 1.5, dash: this.mid ? [4, 3] : undefined });
     if (this.mid) o.marker(this.mid, 'circle', '#111');
-    if (cur) drawInference(o, cur, this.last);
+    if (cur) drawInference(o, this.tangent ? { ...cur, kind: 'free', tooltip: 'Tangent to Edge' } : cur, this.last);
+    if (this.arc && this.tangent) o.marker(this.arc.start, 'circle', '#18b8d2');
   }
 
   /** Normal of the arc's plane: a locked axis, the start face, or upright. */
@@ -166,6 +173,7 @@ export class Arc3Tool implements Tool {
     const ray = this.ctx.viewport.ray(e.ndc);
     const start = this.start;
     this.arc = null;
+    this.tangent = false;
     if (!start) {
       this.current = this.ctx.inference.infer({ x: e.x, y: e.y, ray });
       return;
@@ -190,9 +198,36 @@ export class Arc3Tool implements Tool {
         const d = end.sub(c);
         if (d.length() > TOL) end = c.addScaled(d.normalize(), this.radius);
       }
+    } else {
+      const snapped = this.tangentEnd(a, m, end, n);
+      if (snapped) {
+        end = snapped;
+        this.tangent = true;
+      }
     }
     this.arc = arcThroughPoints(a, m, end);
     if (this.arc) this.ctx.setMeasurement('Radius', formatLength(this.arc.radius, this.ctx.format));
+  }
+
+  /**
+   * When the start is the free end of an edge or arc heading in the arc's plane:
+   * the point on the circle through the start and `m` that leaves the start along
+   * it, if `end` is within a few pixels of that circle (else null).
+   */
+  private tangentEnd(a: Vec3, m: Vec3, end: Vec3, n: Vec3): Vec3 | null {
+    if (this.start?.kind !== 'endpoint') return null;
+    const t = this.ctx.inference.endTangent(a);
+    if (!t || Math.abs(t.dir.dot(n)) > 1e-6) return null;
+    const c = tangentCircleCenter(a, t.dir, m, n);
+    if (!c) return null;
+    const d = end.sub(c);
+    if (d.length() <= TOL) return null;
+    const q = c.addScaled(d.normalize(), a.distanceTo(c));
+    // It must run on out of the edge, not double back along it.
+    const arc = arcThroughPoints(a, m, q);
+    if (!arc || arc.axis.cross(a.sub(arc.center)).normalize().dot(t.dir) < 0.99) return null;
+    const pxPerMm = 1 / this.ctx.camera.worldPerPixel(this.ctx.camera.depthOf(new THREE.Vector3(q.x, q.y, q.z)));
+    return q.distanceTo(end) * pxPerMm < TANGENT_PX ? q : null;
   }
 
   private commit(): void {

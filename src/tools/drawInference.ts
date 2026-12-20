@@ -1,4 +1,4 @@
-import { AXIS_COLORS, inferenceColor, MAGENTA, type Inference, type InferenceKind } from '../inference/InferenceEngine';
+import { AXIS_COLORS, CYAN, inferenceColor, MAGENTA, type Inference, type InferenceKind } from '../inference/InferenceEngine';
 import type { MarkerShape, Overlay } from '../viewport/Overlay';
 
 // Marker shapes and colours follow SketchUp's conventions.
@@ -16,6 +16,7 @@ const MARKERS: Partial<Record<InferenceKind, { shape: MarkerShape; color: string
   axis: { shape: 'dot', color: '#111' },
   parallel: { shape: 'dot', color: MAGENTA },
   perpendicular: { shape: 'dot', color: MAGENTA },
+  tangent: { shape: 'dot', color: CYAN },
   'from-point': { shape: 'dot', color: '#111' },
 };
 

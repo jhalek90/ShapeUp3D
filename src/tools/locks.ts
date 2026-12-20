@@ -7,7 +7,7 @@ export const AXIS_NAMES: Record<Axis, string> = { x: 'Red', y: 'Green', z: 'Blue
 /**
  * SketchUp's inference locks for tools that pick a second point from a first:
  * arrow keys lock an axis (→ red, ← green, ↑ blue; ↓ locks a magenta parallel /
- * perpendicular inference, or unlocks) and holding Shift
+ * perpendicular or cyan tangent inference, or unlocks) and holding Shift
  * locks whatever is currently inferred (an axis direction or a face's plane).
  */
 export class InferenceLocks {
@@ -26,7 +26,7 @@ export class InferenceLocks {
     }
     if (e.key === 'ArrowDown') {
       // ↓ locks a parallel / perpendicular inference (SketchUp); pressed again, or with nothing magenta, it unlocks.
-      const lock = !this.magenta && current && (current.kind === 'parallel' || current.kind === 'perpendicular') ? lockFrom(current, from) : null;
+      const lock = !this.magenta && current && (current.kind === 'parallel' || current.kind === 'perpendicular' || current.kind === 'tangent') ? lockFrom(current, from) : null;
       this.magenta = lock;
       this.axis = null;
       return true;
@@ -70,7 +70,7 @@ function lockFrom(inf: Inference, from: Vec3 | null): InferenceLock | null {
   if (inf.kind === 'axis' && inf.axis && from) {
     return { kind: 'line', origin: from, dir: AXIS_DIRS[inf.axis], axis: inf.axis, tooltip: inf.tooltip };
   }
-  if ((inf.kind === 'parallel' || inf.kind === 'perpendicular') && inf.dir && from) {
+  if ((inf.kind === 'parallel' || inf.kind === 'perpendicular' || inf.kind === 'tangent') && inf.dir && from) {
     return { kind: 'line', origin: from, dir: inf.dir, tooltip: inf.tooltip, inferKind: inf.kind, refEdge: inf.refEdge };
   }
   if (inf.kind === 'on-face' && inf.face) return { kind: 'plane', plane: inf.face.plane, tooltip: 'On Face' };

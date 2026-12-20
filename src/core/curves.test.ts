@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arcAround, arcFromBulge, arcPoints, arcThroughPoints, tangentBulge, centerForRadius, circlePoints, drawCurve, offsetFace } from './curves';
+import { arcAround, arcFromBulge, arcPoints, arcThroughPoints, endTangent, tangentBulge, tangentCircleCenter, centerForRadius, circlePoints, drawCurve, offsetFace } from './curves';
 import { newellNormal, Vec3 } from './math';
 import { Mesh, type Face } from './Mesh';
 import { drawPolyline, drawSegments } from './ops';
@@ -269,5 +269,47 @@ describe('tangent arcs', () => {
     }
     expect(tangentBulge(a, new Vec3(20, 0, 0), new Vec3(1, 0, 0), Vec3.Z)).toBeNull(); // straight on
     expect(tangentBulge(a, new Vec3(20, 5, 0), new Vec3(0, 0, 1), Vec3.Z)).toBeNull(); // out of plane
+  });
+});
+
+describe('end tangents and tangent circles', () => {
+  const p = (x: number, y: number, z = 0) => new Vec3(x, y, z);
+
+  it('an arc end gives the true tangent, a straight end its direction, a corner nothing', () => {
+    const mesh = new Mesh();
+    const arc = arcAround(p(0, 0), p(10, 0), Vec3.Z, Math.PI / 3);
+    drawCurve(mesh, arcPoints(arc, 6), false, { kind: 'arc', center: arc.center, normal: arc.axis, radius: arc.radius });
+    const end = mesh.vertexAt(arc.end)!;
+    const t = endTangent(mesh, end)!;
+    expect(t.curved).toBe(true);
+    expect(t.dir.distanceTo(p(-Math.sin(Math.PI / 3), Math.cos(Math.PI / 3)))).toBeLessThan(1e-9);
+    // At the other end it points back the way the arc came (out of the free end).
+    const t0 = endTangent(mesh, mesh.vertexAt(arc.start)!)!;
+    expect(t0.dir.distanceTo(p(0, -1))).toBeLessThan(1e-9);
+    // A middle vertex is not a free end.
+    expect(endTangent(mesh, mesh.vertexAt(arcPoints(arc, 6)[3]!)!)).toBeNull();
+    const line = new Mesh();
+    drawSegments(line, [[p(0, 0), p(3, 4)]]);
+    const s = endTangent(line, line.vertexAt(p(3, 4))!)!;
+    expect(s.curved).toBe(false);
+    expect(s.dir.distanceTo(p(0.6, 0.8))).toBeLessThan(1e-9);
+  });
+
+  it('the tangent circle through a and m leaves a along t', () => {
+    const a = p(10, 0);
+    for (const [t, m] of [
+      [p(0, 1), p(5, 8)],
+      [p(0, 1), p(14, 3)],
+      [p(0.6, 0.8), p(2, 9)],
+    ] as const) {
+      const c = tangentCircleCenter(a, t, m, Vec3.Z)!;
+      expect(c.distanceTo(a)).toBeCloseTo(c.distanceTo(m), 9);
+      expect(c.sub(a).dot(t)).toBeCloseTo(0, 9);
+      // A 3-point arc through a, m and the point opposite a on that circle leaves a along ±t.
+      const arc = arcThroughPoints(a, m, c.add(c.sub(a)))!;
+      expect(arc.center.distanceTo(c)).toBeLessThan(1e-9);
+      expect(Math.abs(arc.axis.cross(a.sub(arc.center)).normalize().dot(t))).toBeCloseTo(1, 9);
+    }
+    expect(tangentCircleCenter(a, p(0, 1), p(10, 20), Vec3.Z)).toBeNull(); // m on the tangent line
   });
 });

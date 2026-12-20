@@ -96,6 +96,11 @@ function copyWorld(src: Mesh, t: Transform): Mesh {
     }
     return c;
   };
+  // Curves first, so world copies of edges keep their curve (centre/tangent inference on groups).
+  const curveIds = new Map<number, number>();
+  for (const [id, c] of src.curves) {
+    if (c.center && c.normal) curveIds.set(id, dst.addCurve({ kind: c.kind, center: t.apply(c.center), normal: t.applyDir(c.normal).normalize(), radius: c.radius }));
+  }
   for (const e of src.edges.values()) {
     const a = dup(e.v0);
     const b = dup(e.v1);
@@ -103,6 +108,7 @@ function copyWorld(src: Mesh, t: Transform): Mesh {
     const ne = dst.addEdge(a, b);
     ne.soft = e.soft;
     ne.hidden = e.hidden;
+    ne.curve = curveIds.get(e.curve) ?? 0;
   }
   for (const f of src.faces.values()) {
     try {
@@ -114,9 +120,6 @@ function copyWorld(src: Mesh, t: Transform): Mesh {
   for (const g of src.guides.values()) {
     if (g.kind === 'line') dst.addGuideLine(t.apply(g.point), t.applyDir(g.dir));
     else dst.addGuidePoint(t.apply(g.point));
-  }
-  for (const [, c] of src.curves) {
-    if (c.center && c.normal) dst.addCurve({ kind: c.kind, center: t.apply(c.center), normal: t.applyDir(c.normal).normalize(), radius: c.radius });
   }
   for (const v of copies.values()) dst.pruneVertex(v);
   return dst;
