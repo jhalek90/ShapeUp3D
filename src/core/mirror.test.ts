@@ -188,7 +188,9 @@ describe('mirrored groups and components', () => {
     const model = new Model();
     model.transact('L', (m) => prism(m, [v(0, 0), v(10, 0), v(10, 2), v(2, 2), v(2, 6), v(0, 6)], 1));
     const inst = groupLoose(model);
-    inst.transform = Transform.rotation(v(0, 0, 0), Vec3.Z, Math.PI / 2).multiply(inst.transform);
+    model.transact('Rotate', () => {
+      inst.transform = Transform.rotation(v(0, 0, 0), Vec3.Z, Math.PI / 2).multiply(inst.transform);
+    });
     const before = modelTriangles(model).flatMap((t) => t);
     const box = (pts: Vec3[]) => [Math.min(...pts.map((p) => p.x)), Math.max(...pts.map((p) => p.x)), Math.min(...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.y))];
     model.transact('Flip', (m, mdl) => flipAlong(mdl, m, { faces: [], edges: [], instances: [inst] }, 'x'));
@@ -202,6 +204,28 @@ describe('mirrored groups and components', () => {
     const own = modelTriangles(model).flatMap((t) => t);
     box(own).forEach((x, i) => expect(x).toBeCloseTo(box(before)[i]!, 9));
     expect(exportVolume(model)).toBeCloseTo(28, 6);
+  });
+
+  it('previewing a group mirror copy, then committing, leaves exactly one copy and no stray definitions', () => {
+    const model = new Model();
+    model.transact('Box', (m) => prism(m, rect(1, 0, 6, 5), 2));
+    const inst = groupLoose(model);
+    const defsBefore = model.definitions.size;
+    model.beginPreview();
+    for (const x of [0, 1, 2]) {
+      model.showPreview((m, mdl) => mirrorItems(mdl, m, { faces: [], edges: [], instances: [m.instances.get(inst.id)!] }, v(-x, 0, 0), Vec3.X, true));
+    }
+    model.endPreview();
+    expect(model.mesh.instances.size).toBe(1);
+    model.transact('Mirror Copy', (m, mdl) => mirrorItems(mdl, m, { faces: [], edges: [], instances: [m.instances.get(inst.id)!] }, v(0, 0, 0), Vec3.X, true));
+    expect(model.mesh.instances.size).toBe(2);
+    const doc = parseDocument(serializeDocument(model.toDocumentJSON(), { unit: 'mm', precision: 2 }));
+    const back = new Model();
+    back.replace(doc.model);
+    expect(back.definitions.size).toBe(defsBefore + 1); // the group copy got its own definition
+    expect(exportVolume(back)).toBeCloseTo(100, 6);
+    model.undo();
+    expect(model.mesh.instances.size).toBe(1);
   });
 
   it('a mirrored instance round-trips through the .su3d format', () => {
