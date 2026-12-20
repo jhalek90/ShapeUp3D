@@ -94,7 +94,7 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 
 ### Files & storage (browser-only)
 
-- **Native format:** `.osk` — JSON (zipped later if size matters), versioned schema.
+- **Native format:** `.su3d` — JSON (zipped later if size matters), versioned schema.
 - **Open/Save:** File System Access API where available (Chrome/Edge, requires
   HTTPS or localhost); otherwise upload/download fallback.
   On the bare IP over plain HTTP, the fallback is used — that's fine.
