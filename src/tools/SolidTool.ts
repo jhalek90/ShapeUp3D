@@ -1,5 +1,5 @@
 import type { Instance } from '../core/Mesh';
-import { BOOLEAN_NAMES, bodyName, type BooleanOp } from '../solids/booleans';
+import { bodyName, SOLID_NAMES, type SolidOp } from '../solids/booleans';
 import { CtrlTap } from './locks';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
 
@@ -7,24 +7,33 @@ import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
 export const solidOptions = { keepOriginals: false };
 
 /** Runs the boolean (loading Manifold, checking the bodies, reporting). Resolves true if it changed the model. */
-export type RunBoolean = (op: BooleanOp, instances: Instance[]) => Promise<boolean>;
+export type RunBoolean = (op: SolidOp, instances: Instance[]) => Promise<boolean>;
 
-const FIRST: Record<BooleanOp, string> = {
+const FIRST: Record<SolidOp, string> = {
   union: 'Union: click the first solid group or component.',
   subtract: 'Subtract: click the group to cut from (it keeps its name).',
   intersect: 'Intersect: click the first solid group or component.',
+  trim: 'Trim: click the cutting group (it stays as it is).',
+  split: 'Split: click the first solid group or component.',
+  outerShell: 'Outer Shell: click the first solid group (or select them all, then pick the tool).',
 };
 
-const SECOND: Record<BooleanOp, (first: string) => string> = {
+const SECOND: Record<SolidOp, (first: string) => string> = {
   union: (n) => `Now click the group to merge with ${n}.`,
   subtract: (n) => `Now click the group to cut out of ${n} (it is subtracted).`,
   intersect: (n) => `Now click the group that overlaps ${n}; only the shared part is kept.`,
+  trim: (n) => `Now click the group to trim with ${n}; ${n} is kept.`,
+  split: (n) => `Now click the group overlapping ${n}: both are split into the parts outside and the overlap.`,
+  outerShell: (n) => `Now click the group to wrap into one outer shell with ${n}.`,
 };
 
+/** Tools that act on the current selection at once (order doesn't matter for them), and how many they need. */
+const ON_SELECTION: Partial<Record<SolidOp, number>> = { union: 2, intersect: 2, outerShell: 1, split: 2 };
+
 /**
- * Union / Subtract / Intersect, as in SketchUp's solid tools: click the first
- * body, then the second. Union and Intersect also act at once on a selection of
- * two or more groups. Ctrl (tap) toggles keeping the originals.
+ * The solid tools, as in SketchUp: click the first body, then the second. Union,
+ * Intersect and Outer Shell also act at once on a selection (Split on a selection
+ * of exactly two). Ctrl (tap) toggles keeping the originals.
  */
 export class SolidTool implements Tool {
   readonly name: string;
@@ -35,12 +44,12 @@ export class SolidTool implements Tool {
   private readonly ctrl = new CtrlTap();
 
   constructor(
-    private readonly op: BooleanOp,
+    private readonly op: SolidOp,
     readonly id: string,
-    readonly shortcut: string,
+    readonly shortcut: string | undefined,
     private readonly runBoolean: RunBoolean,
   ) {
-    this.name = BOOLEAN_NAMES[op];
+    this.name = SOLID_NAMES[op];
   }
 
   activate(ctx: ToolContext): void {
@@ -49,7 +58,8 @@ export class SolidTool implements Tool {
     this.hovered = null;
     ctx.setCursor('pointer');
     const selected = ctx.selection.instances;
-    if (this.op !== 'subtract' && selected.length >= 2) {
+    const min = ON_SELECTION[this.op];
+    if (min !== undefined && selected.length >= min && (this.op !== 'split' || selected.length === 2)) {
       void this.execute(selected);
       return;
     }
