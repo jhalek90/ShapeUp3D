@@ -307,3 +307,20 @@ body {
   background: var(--accent);
   color: #fff;
 }
+
+.dialog-issue {
+  margin: 2px 0 2px 4px;
+}
+
+.dialog-fix-all {
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+.dialog-input {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+}

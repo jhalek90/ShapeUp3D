@@ -24,9 +24,11 @@ Run `npx tsc --noEmit`, `npx vitest run` and `npm run build` before calling anyt
   - `ops.ts` drawing: segment insertion, per-plane face rebuild (`rebuildPlane`), erase/merge.
   - `pushpull.ts`, `transform.ts` (move/rotate/scale/copy of vertices), `curves.ts`
     (circle/arc/polygon/offset), `groups.ts`, `scene.ts` (world-space snap geometry),
-    `stl.ts` / `importMesh.ts` / `solid.ts` (STL I/O, watertight checks).
+    `stl.ts` / `importMesh.ts` / `solid.ts` (STL I/O, watertight checks), `inspect.ts`
+    (Solid Inspector checks and fixes), `intersect.ts` (face/face intersection, Intersect Faces).
   - `affine.ts` = the `Transform` class (named so it doesn't collide with `transform.ts`).
-- `src/solids/` — Manifold bridge (lazy-loaded WASM) and booleans; no three.js. Results are
+- `src/solids/` — Manifold bridge (lazy-loaded WASM) and solid tools (booleans, Trim, Split,
+  Outer Shell); no three.js. Results are
   rebuilt via `core/importMesh.ts`.
 - `src/inference/InferenceEngine.ts` — snapping (endpoints, midpoints, edges, faces, axes,
   intersections, guides, locks).
@@ -76,4 +78,6 @@ Ask the user before touching the server.
 - `manifold-3d` is pinned (exact version) and must only be imported dynamically via
   `src/solids/manifold.ts` so the WASM stays out of the startup bundle; booleans run
   Manifold with precision = TOL relative to the model size (see PLAN M9a).
-- Solid-tool shortcuts: U Union, B Subtract, I Intersect (SketchUp has no defaults for these).
+- Solid-tool shortcuts: U Union, B Subtract, I Intersect; Trim/Split/Outer Shell have none (SketchUp has no defaults for these).
+- In tests, change an instance's transform inside `model.transact`, or `model.toJSON()` returns stale cached JSON.
+- Vite dev: browser scripts can `await import('/src/core/…ts')` to build test geometry with the app's own modules.

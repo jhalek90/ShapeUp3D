@@ -33,6 +33,7 @@ import { ModelRenderer } from '../viewport/ModelRenderer';
 import { Overlay } from '../viewport/Overlay';
 import { Viewport } from '../viewport/Viewport';
 import { DocumentController } from './DocumentController';
+import { InspectorController } from './InspectorController';
 import { SolidController } from './SolidController';
 import { StlController } from './StlController';
 import { Selection } from './Selection';
@@ -52,6 +53,7 @@ export class App {
   readonly document: DocumentController;
   readonly stl: StlController;
   readonly solids: SolidController;
+  readonly inspector: InspectorController;
 
   constructor() {
     this.viewport = new Viewport(byId('viewport'), this.camera);
@@ -69,6 +71,7 @@ export class App {
       overlay.begin();
       guides.drawPoints(overlay);
       for (const [a, b] of this.stl.problems) overlay.line(a, b, { color: '#e02424', width: 3 });
+      for (const [a, b, color] of this.inspector.marks) overlay.line(a, b, { color, width: 3 });
       this.tools.draw(overlay);
     });
 
@@ -104,6 +107,9 @@ export class App {
       new SolidTool('union', 'union', 'U', (op, insts) => this.solids.run(op, insts)),
       new SolidTool('subtract', 'subtract', 'B', (op, insts) => this.solids.run(op, insts)),
       new SolidTool('intersect', 'intersect', 'I', (op, insts) => this.solids.run(op, insts)),
+      new SolidTool('trim', 'trim', undefined, (op, insts) => this.solids.run(op, insts)),
+      new SolidTool('split', 'split', undefined, (op, insts) => this.solids.run(op, insts)),
+      new SolidTool('outerShell', 'outershell', undefined, (op, insts) => this.solids.run(op, insts)),
       new OrbitTool(),
       new PanTool(),
       new ZoomTool(),
@@ -163,7 +169,8 @@ export class App {
       (text) => this.statusBar.setHint(text),
       () => this.zoomExtents(),
     );
-    this.solids = new SolidController(this.model, this.selection, this.stl, (text) => this.statusBar.setHint(text));
+    this.inspector = new InspectorController(this.model, this.selection, this.format, (text) => this.statusBar.setHint(text));
+    this.solids = new SolidController(this.model, this.selection, this.stl, (text) => this.statusBar.setHint(text), (insts) => void this.inspector.open(insts));
     this.statusBar.onUnitsChange = (unit) => {
       this.format.unit = unit;
       this.document.markDirty();
@@ -224,6 +231,11 @@ export class App {
       for (const inst of instances) explode(model, m, inst);
     });
     this.selection.clear();
+  }
+
+  intersect(mode: 'model' | 'selection' | 'context'): void {
+    this.tools.cancel();
+    this.inspector.intersect(mode);
   }
 
   zoomExtents(): void {
@@ -328,6 +340,10 @@ export class App {
         { label: 'Make Component', shortcut: 'G', run: () => this.makeGroup('component') },
         { label: 'Explode', run: () => this.explodeSelection() },
         { label: 'Close Group', shortcut: 'Esc', run: () => this.model.exit() },
+        { separator: true },
+        { label: 'Intersect Faces with Model', run: () => this.intersect('model') },
+        { label: 'Intersect Faces with Selection', run: () => this.intersect('selection') },
+        { label: 'Intersect Faces with Context', run: () => this.intersect('context') },
       ],
       'left',
     );
@@ -337,12 +353,17 @@ export class App {
         { label: 'Union', shortcut: 'U', run: () => this.tools.activate('union') },
         { label: 'Subtract', shortcut: 'B', run: () => this.tools.activate('subtract') },
         { label: 'Intersect', shortcut: 'I', run: () => this.tools.activate('intersect') },
+        { label: 'Trim', run: () => this.tools.activate('trim') },
+        { label: 'Split', run: () => this.tools.activate('split') },
+        { label: 'Outer Shell', run: () => this.tools.activate('outershell') },
         { separator: true },
         {
           label: 'Keep Originals (Ctrl in tool)',
           run: () => (solidOptions.keepOriginals = !solidOptions.keepOriginals),
           checked: () => solidOptions.keepOriginals,
         },
+        { separator: true },
+        { label: 'Solid Inspector…', run: () => void this.inspector.open() },
       ],
       'left',
     );
