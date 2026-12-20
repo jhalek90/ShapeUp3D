@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { arcFromBulge, arcPoints, drawCurve, type Arc } from '../core/curves';
 import { Plane, TOL, Vec3 } from '../core/math';
-import { AXIS_COLORS, AXIS_DIRS, type Axis, type Inference } from '../inference/InferenceEngine';
+import { inferenceColor, AXIS_DIRS, type Axis, type Inference } from '../inference/InferenceEngine';
 import { formatLength, parseLength } from '../units/length';
 import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
@@ -147,7 +147,7 @@ export class ArcTool implements Tool {
     if (this.arc) {
       o.polyline(arcPoints(this.arc, this.segments), { color: '#111', width: 1.5 });
     } else if (this.start && cur) {
-      o.line(this.start.point, this.end ?? cur.point, { color: cur.axis && !this.end ? AXIS_COLORS[cur.axis] : '#111', width: 1.5 });
+      o.line(this.start.point, this.end ?? cur.point, { color: (!this.end && inferenceColor(cur)) || '#111', width: 1.5 });
     }
     if (cur) drawInference(o, this.halfCircle ? { ...cur, tooltip: 'Half Circle' } : cur, this.last);
   }

@@ -1,7 +1,7 @@
 import { arcAround, arcPoints, arcThroughPoints, centerForRadius, drawCurve, type Arc } from '../core/curves';
 import { Plane, TOL, Vec3 } from '../core/math';
 import { drawSegments } from '../core/ops';
-import { AXIS_COLORS, AXIS_DIRS, type Axis, type Inference } from '../inference/InferenceEngine';
+import { inferenceColor, AXIS_DIRS, type Axis, type Inference } from '../inference/InferenceEngine';
 import { formatLength, parseLength } from '../units/length';
 import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
@@ -149,7 +149,7 @@ export class Arc3Tool implements Tool {
   draw(o: Overlay): void {
     const cur = this.current;
     if (this.arc) o.polyline(arcPoints(this.arc, this.segments), { color: '#111', width: 1.5 });
-    else if (this.start && cur) o.line(this.start.point, this.mid ?? cur.point, { color: cur.axis && !this.mid ? AXIS_COLORS[cur.axis] : '#111', width: 1.5, dash: this.mid ? [4, 3] : undefined });
+    else if (this.start && cur) o.line(this.start.point, this.mid ?? cur.point, { color: (!this.mid && inferenceColor(cur)) || '#111', width: 1.5, dash: this.mid ? [4, 3] : undefined });
     if (this.mid) o.marker(this.mid, 'circle', '#111');
     if (cur) drawInference(o, cur, this.last);
   }

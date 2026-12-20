@@ -1,6 +1,6 @@
 import { type Plane, TOL, type Vec3 } from '../core/math';
 import { drawSegments } from '../core/ops';
-import { AXIS_COLORS, type Inference } from '../inference/InferenceEngine';
+import { inferenceColor, type Inference } from '../inference/InferenceEngine';
 import { formatLength, parseLength } from '../units/length';
 import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
@@ -109,8 +109,8 @@ export class LineTool implements Tool {
     const cur = this.current;
     if (!cur) return;
     if (this.start) {
-      const color = cur.axis ? AXIS_COLORS[cur.axis] : '#111';
-      o.line(this.start, cur.point, { color, width: cur.axis ? 2 : 1.5 });
+      const color = inferenceColor(cur);
+      o.line(this.start, cur.point, { color: color ?? '#111', width: color ? 2 : 1.5 });
     }
     drawInference(o, cur, this.last);
   }

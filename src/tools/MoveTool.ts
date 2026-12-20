@@ -2,7 +2,7 @@ import { TOL, type Vec3 } from '../core/math';
 import { Transform } from '../core/affine';
 import type { Mesh } from '../core/Mesh';
 import type { Model } from '../core/Model';
-import { AXIS_COLORS, type Inference } from '../inference/InferenceEngine';
+import { inferenceColor, type Inference } from '../inference/InferenceEngine';
 import { parseArray } from '../units/angle';
 import { formatLength, parseLength } from '../units/length';
 import type { Overlay } from '../viewport/Overlay';
@@ -150,7 +150,8 @@ export class MoveTool implements Tool {
     const cur = this.current;
     if (!cur) return;
     if (this.start) {
-      o.line(this.start, cur.point, { color: cur.axis ? AXIS_COLORS[cur.axis] : '#111', width: cur.axis ? 2 : 1.5, dash: [5, 3] });
+      const color = inferenceColor(cur);
+      o.line(this.start, cur.point, { color: color ?? '#111', width: color ? 2 : 1.5, dash: [5, 3] });
     }
     drawInference(o, cur, this.last);
   }

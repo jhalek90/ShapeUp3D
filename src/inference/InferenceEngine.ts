@@ -11,11 +11,18 @@ import type { CameraController } from '../viewport/CameraController';
 //   2. Points: endpoints, midpoints, centers of circles and arcs, intersections
 //      (edge with edge, edge through face), the origin.
 //   3. On an edge.
-//   4. Along a red/green/blue axis from the start point.
-//   5. On a face.
-//   6. On a world axis.
-//   7. A free point on the drawing plane.
+//   4. Along a red/green/blue axis from the start point (lined up with a tracked
+//      point when one is in line: "From Point").
+//   5. Parallel or perpendicular (magenta) to the last edge hovered, from the start point.
+//   6. "From Point": along an axis through a recently hovered endpoint/midpoint/centre.
+//   7. On a face.
+//   8. On a world axis.
+//   9. A free point on the drawing plane.
 // Geometry hidden behind the face under the cursor is ignored.
+//
+// The engine remembers the last edge hovered (the reference for parallel and
+// perpendicular) and the last couple of points hovered (tracked points), as
+// SketchUp does when you pause over geometry.
 //
 // With a line lock, hovering an edge or face stops the point exactly where the
 // locked line meets it (draw "along red until that wall").
@@ -23,6 +30,8 @@ import type { CameraController } from '../viewport/CameraController';
 export type Axis = 'x' | 'y' | 'z';
 export const AXIS_DIRS: Record<Axis, Vec3> = { x: Vec3.X, y: Vec3.Y, z: Vec3.Z };
 export const AXIS_COLORS: Record<Axis, string> = { x: '#d42020', y: '#1f9d1f', z: '#2448d8' };
+/** Parallel / perpendicular inference colour (SketchUp's magenta). */
+export const MAGENTA = '#d61fd6';
 const AXIS_NAMES: Record<Axis, string> = { x: 'Red', y: 'Green', z: 'Blue' };
 
 export type InferenceKind =
@@ -37,7 +46,19 @@ export type InferenceKind =
   | 'axis'
   | 'on-face'
   | 'on-axis'
+  | 'parallel'
+  | 'perpendicular'
+  | 'from-point'
   | 'free';
+
+/**
+ * Colour of the rubber band from the start point to an inferred point: the axis
+ * colour along an axis, magenta when parallel/perpendicular, else none (black).
+ */
+export function inferenceColor(inf: Inference): string | undefined {
+  if (inf.kind === 'parallel' || inf.kind === 'perpendicular') return MAGENTA;
+  return inf.kind === 'axis' && inf.axis ? AXIS_COLORS[inf.axis] : undefined;
+}
 
 export interface Inference {
   point: Vec3;
@@ -54,10 +75,14 @@ export interface Inference {
   ref?: Vec3;
   /** What `ref` was (e.g. "Endpoint"). */
   refTooltip?: string;
+  /** Direction of a parallel / perpendicular line (for locking it). */
+  dir?: Vec3;
+  /** The reference edge of a parallel / perpendicular inference (drawn magenta). */
+  refEdge?: readonly [Vec3, Vec3];
 }
 
 export type InferenceLock =
-  | { kind: 'line'; origin: Vec3; dir: Vec3; axis?: Axis; tooltip: string }
+  | { kind: 'line'; origin: Vec3; dir: Vec3; axis?: Axis; tooltip: string; inferKind?: 'parallel' | 'perpendicular'; refEdge?: readonly [Vec3, Vec3] }
   | { kind: 'plane'; plane: Plane; tooltip: string };
 
 export interface InferenceQuery {
@@ -184,18 +209,141 @@ export class InferenceEngine {
     const edge = point ? null : this.nearestEdge(cursor, origin, dir, visible);
 
     if (q.lock) return this.constrain(q.lock, point ?? edge, faceHit?.face ?? null, origin, dir, q);
-    if (point) return point;
-    if (edge) return edge;
+    if (point) {
+      this.track(point, q.from);
+      return point;
+    }
+    if (edge) {
+      if (edge.edge) this.refEdge = { a: edge.edge.v0.pos, b: edge.edge.v1.pos, normals: [...edge.edge.faces].map((f) => f.normal) };
+      return edge;
+    }
     if (q.from) {
       const axis = this.axisFrom(q.from, cursor, origin, dir, visible);
-      if (axis) return axis;
+      if (axis) return this.alignWithTracked(axis, q.from, cursor) ?? axis;
+      const pp = this.parallelPerpendicular(q, q.from, cursor, origin, dir, visible);
+      if (pp) return pp;
     }
+    const tracked = this.fromPoint(q.from, cursor, origin, dir, visible, faceHit?.face);
+    if (tracked) return tracked;
     if (faceHit) return { point: faceHit.point, kind: 'on-face', tooltip: 'On Face', face: faceHit.face };
     if (!q.from) {
       const onAxis = this.onWorldAxis(cursor, origin, dir);
       if (onAxis) return onAxis;
     }
     return this.free(q, origin, dir);
+  }
+
+  // ---- Remembered references (parallel/perpendicular, From Point) ---------------
+
+  /** The last edge hovered: reference for parallel / perpendicular inference. */
+  private refEdge: { a: Vec3; b: Vec3; normals: Vec3[] } | null = null;
+  /** Recently hovered points, newest first: tracked for "From Point". */
+  private tracked: Vec3[] = [];
+
+  /** Forgets the reference edge and tracked points. */
+  clearReferences(): void {
+    this.refEdge = null;
+    this.tracked = [];
+  }
+
+  private track(inf: Inference, from: Vec3 | undefined): void {
+    if (!['endpoint', 'midpoint', 'center', 'intersection', 'guide-point'].includes(inf.kind)) return;
+    if (from && inf.point.distanceTo(from) <= TOL) return;
+    this.tracked = [inf.point, ...this.tracked.filter((p) => p.distanceTo(inf.point) > TOL)].slice(0, 2);
+  }
+
+  /** A point along an axis from the start that lines up (along another axis) with a tracked point. */
+  private alignWithTracked(axisInf: Inference, from: Vec3, cursor: { x: number; y: number }): Inference | null {
+    const d = AXIS_DIRS[axisInf.axis!];
+    for (const t of this.tracked) {
+      if (t.distanceTo(from) <= TOL) continue;
+      const p = from.addScaled(d, t.sub(from).dot(d));
+      if (p.distanceTo(from) <= TOL || p.distanceTo(t) <= TOL) continue;
+      const s = this.view.project(p);
+      if (s && Math.hypot(s.x - cursor.x, s.y - cursor.y) < POINT_PX) return { ...axisInf, point: p, ref: t, refTooltip: 'From Point' };
+    }
+    return null;
+  }
+
+  /** Magenta inference: the line from the start parallel or perpendicular to the reference edge. */
+  private parallelPerpendicular(
+    q: InferenceQuery,
+    from: Vec3,
+    cursor: { x: number; y: number },
+    origin: Vec3,
+    dir: Vec3,
+    visible: (p: Vec3) => boolean,
+  ): Inference | null {
+    const ref = this.refEdge;
+    if (!ref) return null;
+    const d = ref.b.sub(ref.a);
+    if (d.length() <= TOL) return null;
+    const u = d.normalize();
+    const candidates: { dir: Vec3; kind: 'parallel' | 'perpendicular' }[] = [{ dir: u, kind: 'parallel' }];
+    const planeNormal = (q.plane ?? this.defaultPlane(from)).normal;
+    for (const n of [...ref.normals, planeNormal]) {
+      const perp = u.cross(n);
+      if (perp.length() < 1e-6) continue;
+      const pd = perp.normalize();
+      if (!candidates.some((c) => Math.abs(c.dir.dot(pd)) > 1 - 1e-9)) candidates.push({ dir: pd, kind: 'perpendicular' });
+    }
+    let best: Inference | null = null;
+    let bestDist = AXIS_PX;
+    for (const c of candidates) {
+      // Along an axis, the axis inference already says it (in its own colour).
+      if ((['x', 'y', 'z'] as const).some((a) => Math.abs(AXIS_DIRS[a].dot(c.dir)) > 1 - 1e-9)) continue;
+      if (Math.abs(c.dir.dot(this.view.forward)) > 0.95) continue;
+      const p = pointOnLineNearRay(from, c.dir, origin, dir);
+      if (!p || p.distanceTo(from) <= TOL || !visible(p)) continue;
+      const s = this.view.project(p);
+      if (!s) continue;
+      const dist = Math.hypot(s.x - cursor.x, s.y - cursor.y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = {
+          point: p,
+          kind: c.kind,
+          tooltip: c.kind === 'parallel' ? 'Parallel to Edge' : 'Perpendicular to Edge',
+          dir: c.dir,
+          refEdge: [ref.a, ref.b],
+        };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * "From Point": a point along a red/green/blue line through a tracked point, so
+   * you can line up with geometry without touching it. Over a face, only lines in
+   * the face's plane count (a line poking out of it would pull the cursor off it).
+   */
+  private fromPoint(
+    from: Vec3 | undefined,
+    cursor: { x: number; y: number },
+    origin: Vec3,
+    dir: Vec3,
+    visible: (p: Vec3) => boolean,
+    face: Face | undefined,
+  ): Inference | null {
+    let best: Inference | null = null;
+    let bestDist = EDGE_PX;
+    for (const t of this.tracked) {
+      if (from && t.distanceTo(from) <= TOL) continue;
+      for (const axis of ['x', 'y', 'z'] as const) {
+        if (this.facesViewer(axis)) continue;
+        if (face && (!face.plane.contains(t) || Math.abs(face.normal.dot(AXIS_DIRS[axis])) > 1e-6)) continue;
+        const p = pointOnLineNearRay(t, AXIS_DIRS[axis], origin, dir);
+        if (!p || p.distanceTo(t) <= TOL || !visible(p)) continue;
+        const s = this.view.project(p);
+        if (!s) continue;
+        const dist = Math.hypot(s.x - cursor.x, s.y - cursor.y);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = { point: p, kind: 'from-point', tooltip: 'From Point', axis, ref: t, face };
+        }
+      }
+    }
+    return best;
   }
 
   /**
@@ -448,9 +596,11 @@ export class InferenceEngine {
       const ldir = lock.dir.normalize();
       const result = (p: Vec3, ref: Vec3 | undefined, refTooltip: string | undefined): Inference => ({
         point: p,
-        kind: 'axis',
+        kind: lock.inferKind ?? 'axis',
         tooltip: lock.tooltip,
         axis: lock.axis,
+        dir: lock.inferKind ? ldir : undefined,
+        refEdge: lock.refEdge,
         ref: ref && !ref.equals(p) ? ref : undefined,
         refTooltip,
       });
