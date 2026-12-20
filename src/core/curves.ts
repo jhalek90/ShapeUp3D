@@ -107,6 +107,24 @@ export function centerForRadius(a: Vec3, b: Vec3, r: number, normal: Vec3, near:
   return c1.distanceTo(near) <= c2.distanceTo(near) ? c1 : c2;
 }
 
+/**
+ * The bulge (for arcFromBulge) of the arc from a to b that leaves a along the unit
+ * direction t, in the plane with `normal`: tangent to the edge it continues. Null if
+ * t isn't in the plane or points straight at b (or straight back).
+ */
+export function tangentBulge(a: Vec3, b: Vec3, t: Vec3, normal: Vec3): number | null {
+  const n = normal.normalize();
+  if (Math.abs(t.dot(n)) > 1e-6) return null;
+  const c = b.sub(a);
+  const len = c.length();
+  if (len <= TOL) return null;
+  const u = c.scale(1 / len);
+  // The tangent-chord angle is half the arc's sweep, so sagitta / half chord = tan(θ / 2).
+  const theta = Math.acos(Math.max(-1, Math.min(1, t.dot(u))));
+  if (theta < 1e-6 || theta > Math.PI - 1e-3) return null;
+  return Math.sign(t.dot(n.cross(u))) * (len / 2) * Math.tan(theta / 2);
+}
+
 /** segments + 1 points along an arc, ending exactly on its end point. */
 export function arcPoints(arc: Arc, segments: number): Vec3[] {
   const rot = (t: number) => rotation(arc.center, arc.axis, t)(arc.start);

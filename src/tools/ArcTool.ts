@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { arcFromBulge, arcPoints, drawCurve, type Arc } from '../core/curves';
+import { arcFromBulge, arcPoints, drawCurve, tangentBulge, type Arc } from '../core/curves';
 import { Plane, TOL, Vec3 } from '../core/math';
 import { inferenceColor, AXIS_DIRS, type Axis, type Inference } from '../inference/InferenceEngine';
 import { formatLength, parseLength } from '../units/length';
@@ -33,6 +33,7 @@ export class ArcTool implements Tool {
   private arc: Arc | null = null;
   private bulge = 0;
   private halfCircle = false;
+  private tangent = false;
   private lockedAxis: Axis | null = null;
   private current: Inference | null = null;
   private readonly locks = new InferenceLocks();
@@ -149,7 +150,9 @@ export class ArcTool implements Tool {
     } else if (this.start && cur) {
       o.line(this.start.point, this.end ?? cur.point, { color: (!this.end && inferenceColor(cur)) || '#111', width: 1.5 });
     }
-    if (cur) drawInference(o, this.halfCircle ? { ...cur, tooltip: 'Half Circle' } : cur, this.last);
+    const tip = this.tangent ? 'Tangent to Edge' : this.halfCircle ? 'Half Circle' : null;
+    if (cur) drawInference(o, tip ? { ...cur, kind: 'free', tooltip: tip } : cur, this.last);
+    if (this.arc && this.tangent) o.marker(this.arc.start, 'circle', '#18b8d2');
   }
 
   /** Normal of the arc's plane: the start face, a locked axis, or upright otherwise. */
@@ -208,11 +211,29 @@ export class ArcTool implements Tool {
     const half = chord.length() / 2;
     const mid = a.lerp(b, 0.5);
     const pxPerMm = 1 / this.ctx.camera.worldPerPixel(this.ctx.camera.depthOf(new THREE.Vector3(mid.x, mid.y, mid.z)));
-    this.halfCircle = Math.abs(Math.abs(bulge) - half) * pxPerMm < HALF_CIRCLE_PX;
+    // Tangent arc: starting at the free end of an edge, the bulge that leaves along it.
+    const tb = this.tangentBulge(n);
+    this.tangent = tb !== null && Math.abs(bulge - tb) * pxPerMm < HALF_CIRCLE_PX;
+    if (this.tangent) bulge = tb!;
+    this.halfCircle = !this.tangent && Math.abs(Math.abs(bulge) - half) * pxPerMm < HALF_CIRCLE_PX;
     if (this.halfCircle) bulge = Math.sign(bulge || 1) * half;
     this.bulge = bulge;
     this.arc = arcFromBulge(a, b, bulge, n);
     this.ctx.setMeasurement('Bulge', formatLength(Math.abs(bulge), this.ctx.format));
+  }
+
+  /**
+   * The bulge of the arc tangent to the edge ending at the start point (when the
+   * start is the end of exactly one visible edge lying in the arc's plane), or null.
+   */
+  private tangentBulge(n: Vec3): number | null {
+    const v = this.start?.vertex;
+    if (!v || !this.end) return null;
+    const edges = [...v.edges].filter((e) => !e.soft && !e.hidden);
+    if (edges.length !== 1) return null;
+    const a = v.pos;
+    const t = a.sub(edges[0]!.other(v).pos).normalize(); // heading on out of the edge
+    return tangentBulge(a, this.end, t, n);
   }
 
   private commit(): void {
@@ -236,6 +257,7 @@ export class ArcTool implements Tool {
     this.arc = null;
     this.bulge = 0;
     this.halfCircle = false;
+    this.tangent = false;
     this.lockedAxis = null;
     this.locks.reset();
     this.ctx.setStatus(`Select the start point. Type a number to set segments (${this.segments}).`);

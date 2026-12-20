@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arcAround, arcFromBulge, arcPoints, arcThroughPoints, centerForRadius, circlePoints, drawCurve, offsetFace } from './curves';
+import { arcAround, arcFromBulge, arcPoints, arcThroughPoints, tangentBulge, centerForRadius, circlePoints, drawCurve, offsetFace } from './curves';
 import { newellNormal, Vec3 } from './math';
 import { Mesh, type Face } from './Mesh';
 import { drawPolyline, drawSegments } from './ops';
@@ -248,5 +248,26 @@ describe('3-point arcs and pies', () => {
     expect(mesh.validate()).toEqual([]);
     const face = [...mesh.faces.values()][0]!;
     expect(face.outer).toHaveLength(10);
+  });
+});
+
+describe('tangent arcs', () => {
+  it('the tangent bulge makes an arc that leaves the start along the edge', () => {
+    const a = new Vec3(10, 0, 0);
+    for (const [b, t] of [
+      [new Vec3(20, 10, 0), new Vec3(1, 0, 0)],
+      [new Vec3(10, 20, 0), new Vec3(1, 0, 0)], // half circle
+      [new Vec3(5, 8, 0), new Vec3(1, 0, 0)], // more than half
+      [new Vec3(20, -6, 0), new Vec3(0.6, 0.8, 0)],
+    ] as const) {
+      const bulge = tangentBulge(a, b, t, Vec3.Z)!;
+      const arc = arcFromBulge(a, b, bulge, Vec3.Z)!;
+      const pts = arcPoints(arc, 400);
+      const heading = pts[1]!.sub(pts[0]!).normalize();
+      expect(heading.dot(t)).toBeGreaterThan(0.9999);
+      expect(pts[pts.length - 1]!.distanceTo(b)).toBeLessThan(1e-9);
+    }
+    expect(tangentBulge(a, new Vec3(20, 0, 0), new Vec3(1, 0, 0), Vec3.Z)).toBeNull(); // straight on
+    expect(tangentBulge(a, new Vec3(20, 5, 0), new Vec3(0, 0, 1), Vec3.Z)).toBeNull(); // out of plane
   });
 });
