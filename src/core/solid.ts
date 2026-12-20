@@ -28,7 +28,7 @@ export function analyzeMesh(mesh: Mesh): SolidReport {
     else if (n % 2 === 1) tangledEdges.push(e);
     else if (n === 2) {
       const [f, g] = [...e.faces] as [Face, Face];
-      if (direction(f, e) === direction(g, e)) reversedEdges.push(e);
+      if (edgeDirection(f, e) === edgeDirection(g, e)) reversedEdges.push(e);
     }
   }
   let volume = 0;
@@ -41,7 +41,7 @@ export function isWatertight(r: SolidReport): boolean {
 }
 
 /** +1 if the face's loops run v0→v1 along the edge, -1 if v1→v0. */
-function direction(f: Face, e: Edge): number {
+export function edgeDirection(f: Face, e: Edge): number {
   for (const loop of f.loops) {
     for (let i = 0; i < loop.length; i++) {
       const a = loop[i]!;
@@ -74,8 +74,8 @@ export function orientFaces(mesh: Mesh): number {
         if (seen.has(g)) continue;
         seen.add(g);
         // Neighbours must run the shared edge in opposite directions (after f's own flip).
-        const df = direction(f, e) * (flip.has(f) ? -1 : 1);
-        if (direction(g, e) === df) flip.add(g);
+        const df = edgeDirection(f, e) * (flip.has(f) ? -1 : 1);
+        if (edgeDirection(g, e) === df) flip.add(g);
         shell.push(g);
       }
     }
