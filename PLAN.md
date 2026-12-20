@@ -125,6 +125,7 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 | O | Orbit | H | Pan |
 | Z | Zoom | Shift+Z | Zoom extents |
 | G | Make group/component | Ctrl+Z / Ctrl+Y | Undo / Redo |
+| U / B / I | Union / Subtract / Intersect | | |
 
 Mouse: middle-drag orbit, Shift+middle-drag pan, wheel zooms toward cursor.
 Arrow keys lock inference axes (→ red, ← green, ↑ blue, ↓ parallel/perpendicular);
@@ -276,7 +277,42 @@ Measurements box wired to the parser. Deploy instructions.
   revolve around a circle path.
 
 ### M9 — Solid tools
-- Manifold integration: **Union, Subtract, Intersect, Trim, Split, Outer Shell**.
+**Part 1 (M9a) ✅ — Manifold + Union / Subtract / Intersect**
+- `manifold-3d` 4.0.0 (Apache-2.0, pinned, the only new dependency; licence in NOTICE and
+  served at `/licenses/`). `src/solids/manifold.ts` loads it with a dynamic import on first
+  use: startup bundle +10 kB (+3 kB gzip, our own tool code); the kernel is a separate
+  47 kB JS chunk (15 kB gzip) + 602 kB WASM (229 kB gzip), fetched from the app's own
+  assets (works offline, no CDN).
+- Bridge (`src/solids/booleans.ts`, no three.js): each body's faces (nested groups
+  included) are triangulated in world space and passed to Manifold in double precision
+  (`Mesh64`); the result comes back through the STL-import path (`buildFromTriangles`:
+  weld, merge coplanar triangles into faces, soften facet edges under 20°). Curves stay
+  faceted (no curve info on results).
+- Precision: Manifold runs with precision = TOL (0.001 mm) relative to the model's size, so
+  near-coplanar faces and slivers thinner than the weld tolerance collapse in the kernel
+  instead of producing degenerate faces when welded here. A result that still doesn't
+  rebuild as a clean solid is refused and nothing changes.
+- Tools: Union (U), Subtract (B), Intersect (I) in the Tools menu: click the first body,
+  then the second; Subtract = second cut from the first. Union/Intersect act at once on a
+  selection of 2+ groups. Result = new group named after the first operand; originals
+  removed unless Keep Originals (Ctrl tap / Tools menu). One undo step (`scope: 'all'`).
+- Non-solid inputs are refused with a message naming the part and its problem (open edges,
+  edges shared by 3+ faces, reversed faces) and a "Show problems" button; nothing is
+  repaired automatically.
+- Tested (Node + Manifold WASM): through-hole, coplanar through-hole, blind pocket,
+  face-touching union, coplanar-top union, 24-sided crossing cylinders (union = A+B−I,
+  subtract = A−I), hollow (nested shells), nested groups, sub-TOL slivers, empty
+  intersect, keep originals + undo, refusal, inside an open group, STL round trip.
+  Browser-checked: box − cylinder via clicks, STL volume exact.
+- Limits: there are no materials/colours in the model yet, so results only inherit the
+  name; a component operand's result is a plain group; edges shared by 4 faces (two
+  bodies touching along an edge inside one group) are refused by Manifold; no toolbar
+  buttons (the toolbar already wraps at 1280 px).
+- The build prints one expected warning: `manifold.js` imports `node:module` for its Node
+  code path, which Vite stubs out for the browser (not used there).
+
+**Part 2 (M9b) — still to do**
+- **Trim, Split, Outer Shell** (same bridge).
 - **Solid inspector:** identify why a group isn't solid (holes, stray faces,
   reversed faces) and offer fixes.
 - **Intersect Faces** (with model / with selection).

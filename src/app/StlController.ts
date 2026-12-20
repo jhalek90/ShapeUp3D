@@ -2,7 +2,7 @@ import { buildFromTriangles } from '../core/importMesh';
 import type { Vec3 } from '../core/math';
 import type { Mesh } from '../core/Mesh';
 import type { Model } from '../core/Model';
-import { analyzeModel, isWatertight, modelTriangles, orientFaces, type PartReport } from '../core/solid';
+import { analyzeMesh, analyzeModel, isWatertight, modelTriangles, orientFaces, type PartReport } from '../core/solid';
 import { parseSTL, writeAsciiSTL, writeBinarySTL, type Triangle } from '../core/stl';
 import { pickFile, saveFile, STL_FILE } from '../io/files';
 import { selectRow, showDialog } from '../ui/Dialog';
@@ -140,19 +140,27 @@ export class StlController {
     this.afterImport();
   }
 
-  /** Marks open edges of every part in red (cleared on the next change). */
-  showProblems(): void {
+  /**
+   * Marks open edges of every part (or just of `only`) in red, cleared on the next
+   * change. With `only`, edges between reversed faces are marked too.
+   */
+  showProblems(only?: Set<Mesh>): void {
     const segs: [Vec3, Vec3][] = [];
     const seen = new Set<Mesh>();
     this.model.traverse((mesh, t) => {
-      if (seen.has(mesh)) return;
+      if (seen.has(mesh) || (only && !only.has(mesh))) return;
       seen.add(mesh);
       for (const e of mesh.edges.values()) {
         if (e.faces.size === 1 || (e.faces.size > 2 && e.faces.size % 2 === 1)) segs.push([t.apply(e.v0.pos), t.apply(e.v1.pos)]);
       }
+      if (only) for (const e of analyzeMesh(mesh).reversedEdges) segs.push([t.apply(e.v0.pos), t.apply(e.v1.pos)]);
     });
     this.problems = segs;
-    this.status(`${segs.length} problem edge${segs.length === 1 ? '' : 's'} shown in red. They border only one face (a gap in the surface).`);
+    this.status(
+      only
+        ? `${segs.length} problem edge${segs.length === 1 ? '' : 's'} shown in red: gaps in the surface, or between faces facing opposite ways.`
+        : `${segs.length} problem edge${segs.length === 1 ? '' : 's'} shown in red. They border only one face (a gap in the surface).`,
+    );
   }
 
   private reportElement(parts: PartReport[], fix: () => void): HTMLElement {

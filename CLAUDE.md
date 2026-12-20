@@ -26,6 +26,8 @@ Run `npx tsc --noEmit`, `npx vitest run` and `npm run build` before calling anyt
     (circle/arc/polygon/offset), `groups.ts`, `scene.ts` (world-space snap geometry),
     `stl.ts` / `importMesh.ts` / `solid.ts` (STL I/O, watertight checks).
   - `affine.ts` = the `Transform` class (named so it doesn't collide with `transform.ts`).
+- `src/solids/` — Manifold bridge (lazy-loaded WASM) and booleans; no three.js. Results are
+  rebuilt via `core/importMesh.ts`.
 - `src/inference/InferenceEngine.ts` — snapping (endpoints, midpoints, edges, faces, axes,
   intersections, guides, locks).
 - `src/tools/` — one class per tool; `ToolManager`, shared `locks.ts`, `targets.ts`.
@@ -68,3 +70,10 @@ points that coincide with midpoints, and software-rendering slowness inflating t
 
 Static files: `npm run build`, copy `dist/` to the VPS, serve with Caddy (see PLAN.md).
 Ask the user before touching the server.
+
+## Project notes
+
+- `manifold-3d` is pinned (exact version) and must only be imported dynamically via
+  `src/solids/manifold.ts` so the WASM stays out of the startup bundle; booleans run
+  Manifold with precision = TOL relative to the model size (see PLAN M9a).
+- Solid-tool shortcuts: U Union, B Subtract, I Intersect (SketchUp has no defaults for these).
