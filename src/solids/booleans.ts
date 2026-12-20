@@ -8,7 +8,7 @@ import type { Triangle } from '../core/stl';
 import { triangulateFaceVertices } from '../core/triangulate';
 import type { ManifoldToplevel } from './manifold';
 
-// Solid booleans (Union, Subtract, Intersect) on groups/components, done by the
+// Solid tools (Union, Subtract, Intersect, Trim, Split, Outer Shell) on groups/components, done by the
 // Manifold kernel. The bridge: each body's faces are triangulated in world space
 // (transforms applied, curves already faceted) into a Manifold mesh, the boolean
 // runs there, and the resulting triangles come back through the STL-import path
@@ -18,8 +18,18 @@ import type { ManifoldToplevel } from './manifold';
 type Manifold = InstanceType<ManifoldToplevel['Manifold']>;
 
 export type BooleanOp = 'union' | 'subtract' | 'intersect';
+/** All solid tools: the booleans plus Trim, Split and Outer Shell. */
+export type SolidOp = BooleanOp | 'trim' | 'split' | 'outerShell';
 
-export const BOOLEAN_NAMES: Record<BooleanOp, string> = { union: 'Union', subtract: 'Subtract', intersect: 'Intersect' };
+export const SOLID_NAMES: Record<SolidOp, string> = {
+  union: 'Union',
+  subtract: 'Subtract',
+  intersect: 'Intersect',
+  trim: 'Trim',
+  split: 'Split',
+  outerShell: 'Outer Shell',
+};
+export const BOOLEAN_NAMES: Record<BooleanOp, string> = SOLID_NAMES;
 
 /** One mesh of a body (the group's own, or a nested group's), with its transform to world coordinates. */
 interface BodyPart {
@@ -115,7 +125,43 @@ export function booleanInstances(
   instances: readonly Instance[],
   options: BooleanOptions = {},
 ): BooleanResult {
-  if (instances.length < 2) throw new Error(`${BOOLEAN_NAMES[op]} needs two or more groups or components.`);
+  const r = solidOperation(api, model, mesh, op, instances, options);
+  return { instance: r.instances[0] ?? null, volume: r.volume };
+}
+
+export interface SolidResult {
+  /** The new groups (empty if every result was empty: then nothing changed). */
+  instances: Instance[];
+  /** Total volume of the results in mm³. */
+  volume: number;
+}
+
+/** Smallest number of bodies each operation takes. */
+export const MIN_BODIES: Record<SolidOp, number> = { union: 2, subtract: 2, intersect: 2, trim: 2, split: 2, outerShell: 1 };
+
+/**
+ * Any solid tool on groups/components of the active mesh (run it in a model
+ * transaction with scope 'all'):
+ * - union / intersect / subtract: see booleanInstances.
+ * - trim: the first body cuts the second; the second is replaced by what's left of
+ *   it and the first (the cutter) stays (SketchUp's Trim).
+ * - split: A − B, B − A and the overlap A ∩ B become three separate groups.
+ * - outerShell: the union of all, keeping only the outside skin: internal voids and
+ *   bodies enclosed in them are dropped (SketchUp's Outer Shell). Works on one body
+ *   too, to clear out its voids.
+ * Originals are removed unless `keepOriginals` (Trim's cutter always stays).
+ */
+export function solidOperation(
+  api: ManifoldToplevel,
+  model: Model,
+  mesh: Mesh,
+  op: SolidOp,
+  instances: readonly Instance[],
+  options: BooleanOptions = {},
+): SolidResult {
+  const name = SOLID_NAMES[op];
+  if (instances.length < MIN_BODIES[op]) throw new Error(`${name} needs ${MIN_BODIES[op] === 1 ? 'a group or component' : 'two or more groups or components'}.`);
+  if ((op === 'trim' || op === 'split') && instances.length !== 2) throw new Error(`${name} works on exactly two groups or components.`);
   const problems = checkBodies(model, instances);
   if (problems.length) throw new Error(problems.map((p) => p.message).join(' '));
 
@@ -137,39 +183,110 @@ export function booleanInstances(
       const body = pieces.length === 1 ? pieces[0]! : keep(api.Manifold.union(pieces));
       return keep(body.withPrecision(precision));
     });
-    const result = keep(
-      op === 'union'
-        ? api.Manifold.union(bodies)
-        : op === 'intersect'
-          ? api.Manifold.intersection(bodies)
-          : bodies[0]!.subtract(bodies.length === 2 ? bodies[1]! : keep(api.Manifold.union(bodies.slice(1)))),
-    );
-    const status = result.status();
-    if (status !== 'NoError') throw new Error(`The solid kernel couldn't do this ${BOOLEAN_NAMES[op]} (${status}).`);
-    if (result.isEmpty()) return { instance: null, volume: 0 };
+    const names = instances.map((i) => bodyName(model, i));
+    const [a, b] = bodies as [Manifold, Manifold];
 
-    const out = result.getMesh64();
-    const tris = trianglesOf(out.vertProperties, out.numProp, out.triVerts);
-    const volume = result.volume();
+    // Each output: the kernel result and the name of its new group.
+    const outputs: { result: Manifold; name: string; outerOnly?: boolean }[] =
+      op === 'union' ? [{ result: keep(api.Manifold.union(bodies)), name: names[0]! }]
+      : op === 'intersect' ? [{ result: keep(api.Manifold.intersection(bodies)), name: names[0]! }]
+      : op === 'subtract' ? [{ result: keep(a.subtract(bodies.length === 2 ? b : keep(api.Manifold.union(bodies.slice(1))))), name: names[0]! }]
+      : op === 'trim' ? [{ result: keep(b.subtract(a)), name: names[1]! }]
+      : op === 'split' ? [
+          { result: keep(a.subtract(b)), name: names[0]! },
+          { result: keep(b.subtract(a)), name: names[1]! },
+          { result: keep(a.intersect(b)), name: `${names[0]} ∩ ${names[1]}` },
+        ]
+      : [{ result: bodies.length === 1 ? a : keep(api.Manifold.union(bodies)), name: names[0]!, outerOnly: true }]; // prettier-ignore
 
-    // The new group's origin: the low corner of the result (as Make Group does).
-    const corner = tris.reduce(
-      (c, t) => t.reduce((m, p) => new Vec3(Math.min(m.x, p.x), Math.min(m.y, p.y), Math.min(m.z, p.z)), c),
-      new Vec3(Infinity, Infinity, Infinity),
-    );
-    const local = tris.map((t) => t.map((p) => p.sub(corner)) as Triangle);
-    const def = model.addDefinition('group', bodyName(model, instances[0]!));
-    buildFromTriangles(def.mesh, local);
-    const check = analyzeMesh(def.mesh);
-    if (!isWatertight(check) || def.mesh.validate().length > 0) {
-      throw new Error(`The ${BOOLEAN_NAMES[op]} result couldn't be rebuilt as a clean solid (details finer than ${TOL} mm?). Nothing was changed.`);
+    const created: Instance[] = [];
+    let volume = 0;
+    for (const out of outputs) {
+      const status = out.result.status();
+      if (status !== 'NoError') throw new Error(`The solid kernel couldn't do this ${name} (${status}).`);
+      if (out.result.isEmpty()) continue;
+      const m = out.result.getMesh64();
+      let tris = trianglesOf(m.vertProperties, m.numProp, m.triVerts);
+      if (out.outerOnly) tris = outerShellTriangles(m.vertProperties, m.numProp, m.triVerts);
+      if (tris.length === 0) continue;
+      volume += tris.reduce((s, [p, q, r]) => s + p.dot(q.cross(r)) / 6, 0);
+      created.push(addResultGroup(model, mesh, tris, out.name, name));
     }
-    const instance = mesh.addInstance(def.id, Transform.translation(corner));
-    if (!options.keepOriginals) for (const inst of instances) mesh.instances.delete(inst.id);
-    return { instance, volume };
+    if (created.length === 0) return { instances: [], volume: 0 };
+    if (!options.keepOriginals) {
+      for (const inst of instances) if (op !== 'trim' || inst !== instances[0]) mesh.instances.delete(inst.id);
+    }
+    return { instances: created, volume };
   } finally {
     for (const m of new Set(owned)) m.delete();
   }
+}
+
+/** Builds triangles into a new group placed at their low corner (as Make Group does); throws if it isn't a clean solid. */
+function addResultGroup(model: Model, mesh: Mesh, tris: Triangle[], name: string, opName: string): Instance {
+  const corner = tris.reduce(
+    (c, t) => t.reduce((m, p) => new Vec3(Math.min(m.x, p.x), Math.min(m.y, p.y), Math.min(m.z, p.z)), c),
+    new Vec3(Infinity, Infinity, Infinity),
+  );
+  const local = tris.map((t) => t.map((p) => p.sub(corner)) as Triangle);
+  const def = model.addDefinition('group', name);
+  buildFromTriangles(def.mesh, local);
+  const check = analyzeMesh(def.mesh);
+  if (!isWatertight(check) || def.mesh.validate().length > 0) {
+    throw new Error(`The ${opName} result couldn't be rebuilt as a clean solid (details finer than ${TOL} mm?). Nothing was changed.`);
+  }
+  return mesh.addInstance(def.id, Transform.translation(corner));
+}
+
+/**
+ * The triangles of a closed result without its inner shells: shells facing inward
+ * (voids) go, and so do shells lying inside another kept shell (a body floating in
+ * a void).
+ */
+function outerShellTriangles(props: ArrayLike<number>, numProp: number, triVerts: ArrayLike<number>): Triangle[] {
+  const all = trianglesOf(props, numProp, triVerts);
+  // Shells: triangles connected through shared vertices (Manifold's output is indexed).
+  const nv = props.length / numProp;
+  const parent = Array.from({ length: nv }, (_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!;
+    return i;
+  };
+  for (let t = 0; t < triVerts.length; t += 3) {
+    parent[find(triVerts[t]!)] = find(triVerts[t + 1]!);
+    parent[find(triVerts[t + 1]!)] = find(triVerts[t + 2]!);
+  }
+  const shells = new Map<number, Triangle[]>();
+  for (let t = 0; t < triVerts.length; t += 3) {
+    const root = find(triVerts[t]!);
+    (shells.get(root) ?? shells.set(root, []).get(root)!).push(all[t / 3]!);
+  }
+  const volumeOf = (ts: Triangle[]) => ts.reduce((s, [p, q, r]) => s + p.dot(q.cross(r)) / 6, 0);
+  const outward = [...shells.values()].filter((ts) => volumeOf(ts) > 0);
+  const kept = outward.filter((ts) => !outward.some((other) => other !== ts && pointInside(ts[0]![0], other)));
+  return kept.flat();
+}
+
+/** Ray-parity test: is p inside the closed triangle shell? */
+function pointInside(p: Vec3, tris: readonly Triangle[]): boolean {
+  // An irrational-ish direction, so the ray almost never grazes an edge or vertex.
+  const d = new Vec3(0.5773, 0.5779, 0.5769).normalize();
+  let hits = 0;
+  for (const [a, b, c] of tris) {
+    const e1 = b.sub(a);
+    const e2 = c.sub(a);
+    const h = d.cross(e2);
+    const det = e1.dot(h);
+    if (Math.abs(det) < 1e-12) continue;
+    const s = p.sub(a);
+    const u = s.dot(h) / det;
+    if (u < 0 || u > 1) continue;
+    const q = s.cross(e1);
+    const v = d.dot(q) / det;
+    if (v < 0 || u + v > 1) continue;
+    if (e2.dot(q) / det > 0) hits++;
+  }
+  return hits % 2 === 1;
 }
 
 /** A body mesh as a Manifold, in world coordinates. Throws a readable error if it's not a clean solid. */
