@@ -78,6 +78,17 @@ describe('Solid Inspector: detection', () => {
     expect(r.holes[0]!.loop).toHaveLength(4);
   });
 
+  it('a reversed face next to a hole still counts as one flat hole', () => {
+    const m = new Mesh();
+    drawnBox(m);
+    eraseFaces(m, [...m.faces.values()].filter((f) => f.normal.z > 0.99));
+    m.reverseFace([...m.faces.values()].find((f) => f.normal.x > 0.99)!);
+    const r = inspectMesh(m);
+    expect(r.holes).toHaveLength(1);
+    expect(r.holes[0]).toMatchObject({ closed: true, planar: true });
+    expect(r.reversedFaces).toBe(1);
+  });
+
   it('finds self-intersecting faces (two boxes overlapping in one mesh, never intersected)', () => {
     const m = new Mesh();
     cube(m, v(0, 0, 0), 10);

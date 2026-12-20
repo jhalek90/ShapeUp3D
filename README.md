@@ -48,6 +48,17 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
   second (Subtract cuts the second out of the first). Union and Intersect also work at once on two or more
   selected groups. The result is a new group named after the first; tap Ctrl (or Tools → Keep Originals) to
   keep the originals. Parts must be watertight; if not, you are told which one and can Show problems.
+- Tools → Trim (first click the cutter, then the group it trims; the cutter stays), Split (two groups become
+  A − B, B − A and their overlap), Outer Shell (merges the selected groups and drops everything inside:
+  voids, internal walls, parts floating in a void). They act at once on a selection, or click the groups.
+- Tools → Solid Inspector…: for the selected groups (or the open group) says exactly why each isn't a solid:
+  open edges/holes, edges where 3+ faces meet, bodies touching along an edge, reversed, internal and stray
+  faces, loose edges, tiny faces, vertices closer than the weld distance, crossing faces. Buttons fix what is
+  safe (close flat holes, turn reversed faces, delete loose edges/internal/stray faces, weld near vertices, or
+  Fix all), each one undoable step, and it reports what it couldn't fix. A solid also gets a thinnest-wall
+  estimate. Show problems marks them in the view (red gaps, blue strays, orange crossings, purple thinnest wall).
+- Edit → Intersect Faces with Model / Selection / Context: cuts edges where the selected faces or groups cross
+  other faces, so parts can be split along them. Edges go into the current context and the selected groups.
 - File → Export STL… (`Ctrl+E`): checks the model is watertight first (and can fix reversed faces). File → Import STL…: brings an STL in as editable faces in a group.
 - File menu: New, Open (`Ctrl+O`), Save (`Ctrl+S`), Save As (`Ctrl+Shift+S`). Work is autosaved in the browser and restored on reload.
 - `Ctrl+Z` / `Ctrl+Y` undo / redo, `Ctrl+A` select all, `Ctrl+Shift+A` select none

@@ -270,13 +270,13 @@ Measurements box wired to the parser. Deploy instructions.
   undo/previews only reload what changed; snapping caches world copies of
   everything outside the edited group per epoch (5 ms instead of 230 ms after an
   edit) and skips parts far from the cursor; ~10 ms per hover over a 20k-face part.
-- Not yet: 3MF export (M10), repairing open edges automatically.
+- Not yet: 3MF export (M10). Open-edge repair came in M9b (Solid Inspector).
 
 ### M8 — Follow Me
 - Extrude a face along a path (edges or a face's perimeter), incl. lathe-style
   revolve around a circle path.
 
-### M9 — Solid tools
+### M9 — Solid tools ✅
 **Part 1 (M9a) ✅ — Manifold + Union / Subtract / Intersect**
 - `manifold-3d` 4.0.0 (Apache-2.0, pinned, the only new dependency; licence in NOTICE and
   served at `/licenses/`). `src/solids/manifold.ts` loads it with a dynamic import on first
@@ -311,11 +311,49 @@ Measurements box wired to the parser. Deploy instructions.
 - The build prints one expected warning: `manifold.js` imports `node:module` for its Node
   code path, which Vite stubs out for the browser (not used there).
 
-**Part 2 (M9b) — still to do**
-- **Trim, Split, Outer Shell** (same bridge).
-- **Solid inspector:** identify why a group isn't solid (holes, stray faces,
-  reversed faces) and offer fixes.
-- **Intersect Faces** (with model / with selection).
+**Part 2 (M9b) ✅ — Solid Inspector, Intersect Faces, Trim / Split / Outer Shell**
+- **Solid Inspector** (Tools menu; `core/inspect.ts`, UI in `app/InspectorController.ts`):
+  per selected group/component (nested groups listed separately), or the open group, it
+  reports open edges traced into holes (flat or not), edges shared by 3/5… faces (tangled),
+  by 4/6… faces (two bodies touching along an edge), reversed faces, internal faces (all
+  edges shared by 3+ faces), stray faces (fins on a solid, loose sheets inside/next to it),
+  loose edges, tiny faces (area ≤ TOL² or thinner than TOL), vertex pairs closer than the
+  weld distance (default 0.01 mm, editable) and self-intersecting face pairs. Safe fixes,
+  each one undo step (`scope: 'all'`): close flat holes (nested flat loops become a face
+  with holes, facing outward), fix reversed faces (M7's `orientFaces`), delete loose edges /
+  internal / stray faces, weld near vertices (faces bent off their plane are split into
+  triangles with soft diagonals), and Fix all (in that order, orienting before closing
+  holes); it then says what's left ("Not fixed: …"). Fixes on a component change all copies.
+  Show problems marks them in colour. The body itself is never called stray: without a
+  closed part, the largest piece is the body.
+- **Printability:** a solid gets a thinnest-wall estimate (rays from each triangle's centre
+  straight inward to where they leave the material; flagged under 0.8 mm). Skipped above
+  20k triangles. Thin spots between sample points can be missed.
+- **Intersect Faces** (Edit menu; `core/intersect.ts`): face/face intersection in world
+  space (plane–plane line clipped against both polygons, holes included, outlines counted
+  as inside so a box standing on a plate imprints its footprint), then edges inserted with
+  `insertSegment` (splits crossed edges, so no T-junctions) and only the planes of existing
+  faces rebuilt (no new faces in empty regions: a cut loop round a body gets no
+  cross-section face). With Model = selection against everything, With Selection = only
+  selected things with each other, With Context = selection against the loose geometry
+  around it. Edges go into the current context (like SketchUp) and into the selected
+  groups (so both sides can be split); unselected groups are only cutters.
+- **Trim, Split, Outer Shell** (Tools menu, no default shortcuts; `solidOperation` in
+  `solids/booleans.ts`): Trim = second − first, the first (cutter) stays; Split = A − B,
+  B − A and A ∩ B as three groups (empty ones skipped); Outer Shell = union keeping only
+  outward shells not enclosed by another (drops voids and bodies inside them; works on one
+  group too). Union/Intersect/Outer Shell act on a selection at once, Split on exactly two.
+- Tests: inspector detection + each fix before/after (`validate()`, watertight, volume),
+  Intersect Faces (both groups cut, plate footprint, context vs model, open group, undo,
+  no T-junctions), Trim/Split/Outer Shell volumes, and a seeded random stress of 80 box /
+  cylinder pairs × 6 operations (all valid, watertight, union = A + B − I etc.) plus 12
+  successive drillings. Browser-checked: inspector + fix all + undo, Intersect with Model,
+  Trim by clicking, Split and Outer Shell on selections.
+- Limits: coplanar overlapping faces aren't intersected; Intersect Faces on a component
+  edits its definition (all copies); holes that aren't flat (or whose outline branches) are
+  reported, not filled; self-intersections are reported, not fixed (Intersect Faces +
+  delete, or Outer Shell); weld doesn't close gaps between a vertex and an edge (T-gaps);
+  the wall estimate is per-sample; results still have no colours/materials.
 
 ### M10 — Polish
 - Dimensions and text labels, tags (layers), outliner.

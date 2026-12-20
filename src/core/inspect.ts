@@ -24,7 +24,10 @@ import { interiorPoint2D, triangulateFace, triangulateFaceVertices } from './tri
 export const DEFAULT_WELD_TOLERANCE = 0.01;
 
 export interface Hole {
-  /** Vertices around the gap, in the order a filling face would run. */
+  /**
+   * Vertices around the gap, in the order a filling face would run. (In an
+   * Inspection of a mesh with reversed faces, holes are traced on an oriented copy.)
+   */
   loop: Vertex[];
   edges: Edge[];
   /** All on one plane, so a single face can close it. */
@@ -99,7 +102,9 @@ export function inspectMesh(mesh: Mesh, options: InspectOptions = {}): Inspectio
   return {
     faces: mesh.faces.size,
     openEdges,
-    holes: findHoles(mesh),
+    // Traced as if the faces already agreed (a reversed face next to a gap would
+    // otherwise break its outline into pieces); Fix All orients before closing holes too.
+    holes: findHoles(reversedEdges.length ? scratch : mesh),
     tangledEdges,
     touchingEdges,
     reversedEdges,
