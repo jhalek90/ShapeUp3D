@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { closestLineParam, closestPointOnSegment, closestSegmentSegment, Plane, PlaneProjector, pointInPolygon2D, TOL, type Vec2, Vec3, type XYZ } from '../core/math';
 import { faceContainsPoint, type Edge, type Face, type Guide, type Mesh, type Vertex } from '../core/Mesh';
-import { endTangent } from '../core/curves';
+import { curveTangents, endTangent } from '../core/curves';
 import type { ForeignGeometry, ForeignPart } from '../core/scene';
 import type { CameraController } from '../viewport/CameraController';
 
@@ -224,20 +224,17 @@ export class InferenceEngine {
       return edge;
     }
     if (q.from) {
-      const tangent = this.endTangent(q.from);
-      const curveTangent = tangent?.curved ? tangent.dir : null;
+      const tangents = this.tangentsAt(q.from);
       const axis = this.axisFrom(q.from, cursor, origin, dir, visible);
       if (axis) {
         const r = this.alignWithTracked(axis, q.from, cursor) ?? axis;
-        // An axis that also runs on tangent to the arc ending here says so.
-        const along = curveTangent && axis.axis ? AXIS_DIRS[axis.axis].dot(curveTangent) : 0;
-        const ahead = curveTangent ? r.point.sub(q.from).dot(curveTangent) > 0 : false;
-        return Math.abs(along) > 1 - 1e-9 && ahead && !r.refTooltip ? { ...r, refTooltip: 'Tangent to Arc' } : r;
+        // An axis that also runs on tangent to an arc ending here says so.
+        const d = axis.axis ? AXIS_DIRS[axis.axis] : null;
+        const onTangent = d && tangents.some((t) => Math.abs(d.dot(t)) > 1 - 1e-9 && r.point.sub(q.from!).dot(t) > 0);
+        return onTangent && !r.refTooltip ? { ...r, refTooltip: 'Tangent to Arc' } : r;
       }
-      if (curveTangent) {
-        const t = this.tangentLine(q.from, curveTangent, cursor, origin, dir, visible);
-        if (t) return t;
-      }
+      const t = this.tangentLine(q.from, tangents, cursor, origin, dir, visible);
+      if (t) return t;
       const pp = this.parallelPerpendicular(q, q.from, cursor, origin, dir, visible);
       if (pp) return pp;
     }
@@ -298,14 +295,33 @@ export class InferenceEngine {
     return null;
   }
 
-  /** Cyan inference: the line on out of an arc's free end along its tangent (forward only). */
-  private tangentLine(from: Vec3, t: Vec3, cursor: { x: number; y: number }, origin: Vec3, dir: Vec3, visible: (p: Vec3) => boolean): Inference | null {
-    if (Math.abs(t.dot(this.view.forward)) > 0.95) return null;
-    const p = pointOnLineNearRay(from, t, origin, dir);
-    if (!p || p.sub(from).dot(t) <= TOL || !visible(p)) return null;
-    const s = this.view.project(p);
-    if (!s || Math.hypot(s.x - cursor.x, s.y - cursor.y) >= AXIS_PX) return null;
-    return { point: p, kind: 'tangent', tooltip: 'Tangent to Arc', dir: t };
+  /** Directions curves head on out of `p` where they end there (see curveTangents), in any snapped mesh. */
+  tangentsAt(p: Vec3): Vec3[] {
+    const out: Vec3[] = [];
+    for (const mesh of this.meshes()) {
+      const v = mesh.vertexAt(p);
+      if (!v) continue;
+      for (const t of curveTangents(mesh, v)) if (!out.some((o) => o.dot(t) > 1 - 1e-9)) out.push(t);
+    }
+    return out;
+  }
+
+  /** Cyan inference: a line on out of an arc ending at the start, along its tangent (forward only). */
+  private tangentLine(from: Vec3, tangents: Vec3[], cursor: { x: number; y: number }, origin: Vec3, dir: Vec3, visible: (p: Vec3) => boolean): Inference | null {
+    let best: Inference | null = null;
+    let bestDist = AXIS_PX;
+    for (const t of tangents) {
+      if (Math.abs(t.dot(this.view.forward)) > 0.95) continue;
+      const p = pointOnLineNearRay(from, t, origin, dir);
+      if (!p || p.sub(from).dot(t) <= TOL || !visible(p)) continue;
+      const s = this.view.project(p);
+      const d = s ? Math.hypot(s.x - cursor.x, s.y - cursor.y) : Infinity;
+      if (d < bestDist) {
+        bestDist = d;
+        best = { point: p, kind: 'tangent', tooltip: 'Tangent to Arc', dir: t };
+      }
+    }
+    return best;
   }
 
   /** Magenta inference: the line from the start parallel or perpendicular to the reference edge. */

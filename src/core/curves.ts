@@ -1,5 +1,5 @@
 import { Plane, PlaneProjector, signedArea2D, TOL, type Vec2, Vec3, type XYZ } from './math';
-import type { CurveInfo, Face, Mesh, Vertex } from './Mesh';
+import type { CurveInfo, Edge, Face, Mesh, Vertex } from './Mesh';
 import { drawPolyline, drawSegments, edgesOnSegments, type DrawOptions, type DrawResult } from './ops';
 import { rotation } from './transform';
 
@@ -125,28 +125,105 @@ export function tangentBulge(a: Vec3, b: Vec3, t: Vec3, normal: Vec3): number | 
   return Math.sign(t.dot(n.cross(u))) * (len / 2) * Math.tan(theta / 2);
 }
 
+/** A chain of edges turning by more than this at a vertex isn't read as a curve (a 10-sided circle turns 36°). */
+const MAX_CURVE_TURN = (36 * Math.PI) / 180;
+/** ...nor one turning by less (it's straight). */
+const MIN_CURVE_TURN = 1e-3;
+/** Neighbouring turns of a curve chain agree within this ratio. */
+const TURN_RATIO = 1.5;
+
+const isVisible = (e: Edge) => !e.soft && !e.hidden;
+
+/** Turn angle at `w` going prev → w → next. */
+function turnAngle(prev: Vec3, w: Vec3, next: Vec3): number {
+  const a = w.sub(prev).normalize();
+  const b = next.sub(w).normalize();
+  return Math.acos(Math.max(-1, Math.min(1, a.dot(b))));
+}
+
+/** The visible edge at `w` that carries on most gently from `prev` → w, if it turns like a curve facet. */
+function nextInChain(w: Vertex, prev: Vertex): { v: Vertex; angle: number } | null {
+  let best: { v: Vertex; angle: number } | null = null;
+  for (const e of w.edges) {
+    if (!isVisible(e)) continue;
+    const x = e.other(w);
+    if (x === prev) continue;
+    const angle = turnAngle(prev.pos, w.pos, x.pos);
+    if (!best || angle < best.angle) best = { v: x, angle };
+  }
+  return best && best.angle > MIN_CURVE_TURN && best.angle <= MAX_CURVE_TURN ? best : null;
+}
+
+/**
+ * Tangent at `v` of a curve with no known centre (imported facets, a curve distorted
+ * by a non-uniform scale) that ends at `v` through its neighbour `w`: the chain
+ * v → w → x → y must turn gently and evenly, one way, in one plane (so a polygon or
+ * a kink isn't taken for a curve), and must not carry on through `v` the same way.
+ * The circle through v, w, x gives the tangent (exact for points on a circle).
+ */
+function fittedTangent(v: Vertex, w: Vertex): Vec3 | null {
+  const x = nextInChain(w, v);
+  const y = x && nextInChain(x.v, w);
+  if (!x || !y) return null;
+  const n1 = w.pos.sub(v.pos).cross(x.v.pos.sub(w.pos)).normalize();
+  const n2 = x.v.pos.sub(w.pos).cross(y.v.pos.sub(x.v.pos)).normalize();
+  if (n1.dot(n2) < 0.999) return null;
+  if (Math.max(x.angle, y.angle) > TURN_RATIO * Math.min(x.angle, y.angle)) return null;
+  const through = nextInChain(v, w);
+  if (through) {
+    const n0 = v.pos.sub(through.v.pos).cross(w.pos.sub(v.pos)).normalize(); // turning sense of through → v → w
+    if (n0.dot(n1) > 0.999 && Math.max(through.angle, x.angle) <= TURN_RATIO * Math.min(through.angle, x.angle)) return null;
+  }
+  const arc = arcThroughPoints(v.pos, w.pos, x.v.pos);
+  if (!arc) return null;
+  const t = arc.axis.cross(v.pos.sub(arc.center)).normalize(); // heading from v toward w along the circle
+  return t.negate();
+}
+
+/**
+ * Directions a curve heads on out of `v` where it ends there, for tangent
+ * inference: one per curve ending at `v` (an arc meeting a straight edge, or the
+ * free end of an arc). An arc or circle with a stored centre gives its exact
+ * tangent; other chains of short, evenly turning edges (imported or distorted
+ * curves) give the tangent of the circle through their last three points.
+ */
+export function curveTangents(mesh: Mesh, v: Vertex): Vec3[] {
+  const out: Vec3[] = [];
+  for (const e of v.edges) {
+    if (!isVisible(e)) continue;
+    const w = e.other(v);
+    const away = v.pos.sub(w.pos);
+    let t: Vec3 | null = null;
+    const info = e.curve ? mesh.curves.get(e.curve) : undefined;
+    if (info?.center && info.normal) {
+      // Only where the curve ends at v (not through it, as on a closed circle).
+      let curveEdges = 0;
+      for (const x of v.edges) if (x.curve === e.curve) curveEdges++;
+      const r = v.pos.sub(info.center);
+      const c = info.normal.cross(r);
+      if (curveEdges === 1 && Math.abs(r.dot(info.normal)) <= TOL && c.length() > 1e-9) t = c.normalize();
+    } else {
+      t = fittedTangent(v, w);
+    }
+    if (!t) continue;
+    if (t.dot(away) < 0) t = t.negate();
+    if (!out.some((o) => o.dot(t!) > 1 - 1e-9)) out.push(t);
+  }
+  return out;
+}
+
 /**
  * The direction geometry heads on out of its free end `v` (the end of exactly one
- * visible edge), for tangent inference. On an arc or circle edge with a known
- * centre it's the curve's true tangent there (`curved`), otherwise the edge's own
- * direction. Null if `v` isn't a free end.
+ * visible edge), for tangent arcs: a curve's tangent there (`curved`, see
+ * curveTangents), otherwise the edge's own direction. Null if `v` isn't a free end.
  */
 export function endTangent(mesh: Mesh, v: Vertex): { dir: Vec3; curved: boolean } | null {
-  const edges = [...v.edges].filter((e) => !e.soft && !e.hidden);
+  const edges = [...v.edges].filter(isVisible);
   if (edges.length !== 1) return null;
-  const e = edges[0]!;
-  const out = v.pos.sub(e.other(v).pos);
+  const out = v.pos.sub(edges[0]!.other(v).pos);
   if (out.length() <= TOL) return null;
-  const info = e.curve ? mesh.curves.get(e.curve) : undefined;
-  if (info?.center && info.normal) {
-    const r = v.pos.sub(info.center);
-    const t = info.normal.cross(r);
-    if (t.length() > 1e-9 && Math.abs(r.dot(info.normal)) <= TOL) {
-      const dir = t.normalize();
-      return { dir: dir.dot(out) >= 0 ? dir : dir.negate(), curved: true };
-    }
-  }
-  return { dir: out.normalize(), curved: false };
+  const t = curveTangents(mesh, v)[0];
+  return t ? { dir: t, curved: true } : { dir: out.normalize(), curved: false };
 }
 
 /**

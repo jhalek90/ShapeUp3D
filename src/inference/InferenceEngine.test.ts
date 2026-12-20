@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { arcAround, arcPoints, drawCurve } from '../core/curves';
 import { makeGroup } from '../core/groups';
+import { buildFromTriangles } from '../core/importMesh';
 import { Vec3 } from '../core/math';
 import { Model } from '../core/Model';
+import { pushPull } from '../core/pushpull';
 import { buildForeignGeometry } from '../core/scene';
+import { modelTriangles } from '../core/solid';
 import { Mesh } from '../core/Mesh';
 import { drawPolyline, drawSegments } from '../core/ops';
 import { CameraController } from '../viewport/CameraController';
@@ -411,5 +414,25 @@ describe('InferenceEngine tangent (cyan) from an arc end', () => {
     const tan = engine.endTangent(sixty.end)!;
     expect(tan.curved).toBe(true);
     expect(tan.dir.distanceTo(t)).toBeLessThan(1e-9);
+  });
+});
+
+describe('InferenceEngine tangent from imported curves', () => {
+  it('a line from where an imported arc meets a straight edge infers the arc tangent', () => {
+    const p = (x: number, y: number, z = 0) => new Vec3(x, y, z);
+    const sixty = arcAround(p(0, 0), p(10, 0), Vec3.Z, Math.PI / 3);
+    const src = new Model();
+    src.transact('Pie', (m) => {
+      drawCurve(m, arcPoints(sixty, 6), false, { kind: 'arc', center: sixty.center, normal: sixty.axis, radius: 10 });
+      drawSegments(m, [[p(0, 0), sixty.start], [sixty.end, p(0, 0)]]);
+      const f = [...m.faces.values()][0]!;
+      pushPull(m, f, f.normal.z < 0 ? -4 : 4);
+    });
+    const { at } = setup((m) => buildFromTriangles(m, modelTriangles(src)));
+    const from = p(sixty.end.x, sixty.end.y, 4);
+    const t = p(-Math.sin(Math.PI / 3), Math.cos(Math.PI / 3));
+    const r = at(from.addScaled(t, 20), 0, 3, { from });
+    expect(r.kind).toBe('tangent');
+    expect(r.point.sub(from).cross(t).length()).toBeLessThan(1e-5);
   });
 });
