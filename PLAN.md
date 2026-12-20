@@ -457,7 +457,13 @@ Measurements box wired to the parser. Deploy instructions.
   through the first two points on the cursor's side), `Ns` segments; stores the centre (Center inference).
   **Pie** (toolbar): centre, start (radius), swing (15° snaps, typed degrees); arc + radii → sector face.
   **Tangent arc**: the 2-point Arc started at the free end of a single edge snaps its bulge to the tangent
-  arc (`tangentBulge`).
+  arc (`tangentBulge`); Arc 3pt started there snaps its end onto the circle through the first two points
+  that leaves the start tangent (`tangentCircleCenter`, only when it runs on forward). Both use
+  `endTangent` (an arc's true tangent from its stored centre, else the edge's direction).
+- **Line tangent**: a line started at the free end of an arc gets a cyan *Tangent to Arc* inference
+  forward along the arc's tangent (same tier as magenta, `↓`/Shift lock it); when that tangent is an
+  axis, the axis inference adds "Tangent to Arc". Snap copies of groups now keep curve ids, so this and
+  centre inference work on arcs inside groups.
 - **Inference**: the engine remembers the last edge hovered and the last two points hovered. With a start
   point it offers lines parallel to that edge and perpendicular to it (in the edge's faces' planes and the
   drawing plane), magenta, after points / edges / axes and before faces; `↓` (or Shift) locks it. "From
@@ -473,8 +479,8 @@ Measurements box wired to the parser. Deploy instructions.
 - Not yet: mirrored copies don't intersect geometry they overlap (only exact seam faces cancel);
   perpendicular offers only the edge's face planes and the drawing plane (not every direction); the
   reference edge / tracked points are taken immediately on hover (no pause needed) and kept until
-  replaced; no tangent inference for the 3-point arc or for continuing from an arc's end in the Line
-  tool; Flip Along on several groups with "own axes" flips each about its own centre.
+  replaced; Line tangent only from arcs/circles with a stored centre (not from imported or distorted
+  curves), and only at a free end (not where an arc meets other edges); Flip Along on several groups with "own axes" flips each about its own centre.
 
 #### Print helpers ✅
 - **Print menu** (`app/PrintController.ts`): Offset Faces (tool), Offset Solid…, Shell / Hollow…, Wall

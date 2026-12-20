@@ -31,12 +31,13 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
   Arrow keys lock an axis (→ red, ← green, ↑ blue); hold Shift to lock the current inference.
   Hover an edge, then draw: a magenta line means *Parallel to Edge* / *Perpendicular to Edge*; `↓` locks it.
   Hover an endpoint, midpoint or centre, then move away: a dotted line along an axis (*From Point*) lines you up
-  with it without clicking it.
+  with it without clicking it. Starting at the free end of an arc, a cyan line means *Tangent to Arc* (`↓` locks it).
 - `R` Rectangle: click two corners, or click one and type `width, height`
 - `C` Circle / Polygon: click center, click or type radius. Type a number first to set sides.
 - `A` Arc: click start, click end, pull out the bulge (or type it, or a radius like `25r`). Started at the
   free end of an edge it snaps to the arc tangent to that edge (*Tangent to Edge*).
 - `Shift+A` Arc 3pt: click the start, a point on the arc, then the end. Type `25r` to fix the radius, `12s` for segments.
+  Started at the free end of an edge or arc, the end snaps onto the arc that continues it smoothly (*Tangent to Edge*).
 - Pie (toolbar): click the centre, the start of the arc (or type the radius), then swing and click (or type
   the angle, snaps to 15°): an arc plus both radii, filled as a sector face.
 - `F` Offset: click a face, move in/out, click or type a distance.

@@ -1,5 +1,5 @@
 import { Plane, PlaneProjector, signedArea2D, TOL, type Vec2, Vec3, type XYZ } from './math';
-import type { CurveInfo, Face, Mesh } from './Mesh';
+import type { CurveInfo, Face, Mesh, Vertex } from './Mesh';
 import { drawPolyline, drawSegments, edgesOnSegments, type DrawOptions, type DrawResult } from './ops';
 import { rotation } from './transform';
 
@@ -123,6 +123,47 @@ export function tangentBulge(a: Vec3, b: Vec3, t: Vec3, normal: Vec3): number | 
   const theta = Math.acos(Math.max(-1, Math.min(1, t.dot(u))));
   if (theta < 1e-6 || theta > Math.PI - 1e-3) return null;
   return Math.sign(t.dot(n.cross(u))) * (len / 2) * Math.tan(theta / 2);
+}
+
+/**
+ * The direction geometry heads on out of its free end `v` (the end of exactly one
+ * visible edge), for tangent inference. On an arc or circle edge with a known
+ * centre it's the curve's true tangent there (`curved`), otherwise the edge's own
+ * direction. Null if `v` isn't a free end.
+ */
+export function endTangent(mesh: Mesh, v: Vertex): { dir: Vec3; curved: boolean } | null {
+  const edges = [...v.edges].filter((e) => !e.soft && !e.hidden);
+  if (edges.length !== 1) return null;
+  const e = edges[0]!;
+  const out = v.pos.sub(e.other(v).pos);
+  if (out.length() <= TOL) return null;
+  const info = e.curve ? mesh.curves.get(e.curve) : undefined;
+  if (info?.center && info.normal) {
+    const r = v.pos.sub(info.center);
+    const t = info.normal.cross(r);
+    if (t.length() > 1e-9 && Math.abs(r.dot(info.normal)) <= TOL) {
+      const dir = t.normalize();
+      return { dir: dir.dot(out) >= 0 ? dir : dir.negate(), curved: true };
+    }
+  }
+  return { dir: out.normalize(), curved: false };
+}
+
+/**
+ * Centre of the circle through `a` with tangent `t` there that also passes through
+ * `m`, in the plane with `normal`. Null if m lies on the tangent line (no circle).
+ */
+export function tangentCircleCenter(a: Vec3, t: Vec3, m: Vec3, normal: Vec3): Vec3 | null {
+  const n = normal.normalize();
+  const u = n.cross(t);
+  if (u.length() < 1e-9) return null;
+  const un = u.normalize();
+  let d = m.sub(a);
+  d = d.sub(n.scale(d.dot(n)));
+  const k = un.dot(d);
+  if (Math.abs(k) <= 1e-9 * Math.max(1, d.length())) return null;
+  // |a + s·u − m| = |s|  ⇒  s = |d|² / (2 u·d)
+  return a.addScaled(un, d.lengthSq() / (2 * k));
 }
 
 /** segments + 1 points along an arc, ending exactly on its end point. */

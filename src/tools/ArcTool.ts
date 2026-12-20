@@ -151,7 +151,7 @@ export class ArcTool implements Tool {
       o.line(this.start.point, this.end ?? cur.point, { color: (!this.end && inferenceColor(cur)) || '#111', width: 1.5 });
     }
     const tip = this.tangent ? 'Tangent to Edge' : this.halfCircle ? 'Half Circle' : null;
-    if (cur) drawInference(o, tip ? { ...cur, kind: 'free', tooltip: tip } : cur, this.last);
+    if (cur) drawInference(o, tip ? { ...cur, kind: 'free', tooltip: tip, ref: undefined, refTooltip: undefined } : cur, this.last);
     if (this.arc && this.tangent) o.marker(this.arc.start, 'circle', '#18b8d2');
   }
 
@@ -223,17 +223,15 @@ export class ArcTool implements Tool {
   }
 
   /**
-   * The bulge of the arc tangent to the edge ending at the start point (when the
-   * start is the end of exactly one visible edge lying in the arc's plane), or null.
+   * The bulge of the arc tangent to the edge or arc ending at the start point (when
+   * the start is the free end of exactly one visible edge, heading in the arc's
+   * plane), or null. On an arc it uses the arc's true tangent, not its last chord.
    */
   private tangentBulge(n: Vec3): number | null {
-    const v = this.start?.vertex;
-    if (!v || !this.end) return null;
-    const edges = [...v.edges].filter((e) => !e.soft && !e.hidden);
-    if (edges.length !== 1) return null;
-    const a = v.pos;
-    const t = a.sub(edges[0]!.other(v).pos).normalize(); // heading on out of the edge
-    return tangentBulge(a, this.end, t, n);
+    const start = this.start;
+    if (start?.kind !== 'endpoint' || !this.end) return null;
+    const t = this.ctx.inference.endTangent(start.point);
+    return t ? tangentBulge(start.point, this.end, t.dir, n) : null;
   }
 
   private commit(): void {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { closestLineParam, closestPointOnSegment, closestSegmentSegment, Plane, PlaneProjector, pointInPolygon2D, TOL, type Vec2, Vec3, type XYZ } from '../core/math';
 import { faceContainsPoint, type Edge, type Face, type Guide, type Mesh, type Vertex } from '../core/Mesh';
+import { endTangent } from '../core/curves';
 import type { ForeignGeometry, ForeignPart } from '../core/scene';
 import type { CameraController } from '../viewport/CameraController';
 
@@ -13,7 +14,8 @@ import type { CameraController } from '../viewport/CameraController';
 //   3. On an edge.
 //   4. Along a red/green/blue axis from the start point (lined up with a tracked
 //      point when one is in line: "From Point").
-//   5. Parallel or perpendicular (magenta) to the last edge hovered, from the start point.
+//   5. Tangent (cyan) when the start point is the free end of an arc; parallel or
+//      perpendicular (magenta) to the last edge hovered, from the start point.
 //   6. "From Point": along an axis through a recently hovered endpoint/midpoint/centre.
 //   7. On a face.
 //   8. On a world axis.
@@ -32,6 +34,8 @@ export const AXIS_DIRS: Record<Axis, Vec3> = { x: Vec3.X, y: Vec3.Y, z: Vec3.Z }
 export const AXIS_COLORS: Record<Axis, string> = { x: '#d42020', y: '#1f9d1f', z: '#2448d8' };
 /** Parallel / perpendicular inference colour (SketchUp's magenta). */
 export const MAGENTA = '#d61fd6';
+/** Tangent inference colour (SketchUp's cyan). */
+export const CYAN = '#18b8d2';
 const AXIS_NAMES: Record<Axis, string> = { x: 'Red', y: 'Green', z: 'Blue' };
 
 export type InferenceKind =
@@ -48,6 +52,7 @@ export type InferenceKind =
   | 'on-axis'
   | 'parallel'
   | 'perpendicular'
+  | 'tangent'
   | 'from-point'
   | 'free';
 
@@ -57,6 +62,7 @@ export type InferenceKind =
  */
 export function inferenceColor(inf: Inference): string | undefined {
   if (inf.kind === 'parallel' || inf.kind === 'perpendicular') return MAGENTA;
+  if (inf.kind === 'tangent') return CYAN;
   return inf.kind === 'axis' && inf.axis ? AXIS_COLORS[inf.axis] : undefined;
 }
 
@@ -75,14 +81,14 @@ export interface Inference {
   ref?: Vec3;
   /** What `ref` was (e.g. "Endpoint"). */
   refTooltip?: string;
-  /** Direction of a parallel / perpendicular line (for locking it). */
+  /** Direction of a parallel / perpendicular / tangent line (for locking it). */
   dir?: Vec3;
   /** The reference edge of a parallel / perpendicular inference (drawn magenta). */
   refEdge?: readonly [Vec3, Vec3];
 }
 
 export type InferenceLock =
-  | { kind: 'line'; origin: Vec3; dir: Vec3; axis?: Axis; tooltip: string; inferKind?: 'parallel' | 'perpendicular'; refEdge?: readonly [Vec3, Vec3] }
+  | { kind: 'line'; origin: Vec3; dir: Vec3; axis?: Axis; tooltip: string; inferKind?: 'parallel' | 'perpendicular' | 'tangent'; refEdge?: readonly [Vec3, Vec3] }
   | { kind: 'plane'; plane: Plane; tooltip: string };
 
 export interface InferenceQuery {
@@ -218,8 +224,20 @@ export class InferenceEngine {
       return edge;
     }
     if (q.from) {
+      const tangent = this.endTangent(q.from);
+      const curveTangent = tangent?.curved ? tangent.dir : null;
       const axis = this.axisFrom(q.from, cursor, origin, dir, visible);
-      if (axis) return this.alignWithTracked(axis, q.from, cursor) ?? axis;
+      if (axis) {
+        const r = this.alignWithTracked(axis, q.from, cursor) ?? axis;
+        // An axis that also runs on tangent to the arc ending here says so.
+        const along = curveTangent && axis.axis ? AXIS_DIRS[axis.axis].dot(curveTangent) : 0;
+        const ahead = curveTangent ? r.point.sub(q.from).dot(curveTangent) > 0 : false;
+        return Math.abs(along) > 1 - 1e-9 && ahead && !r.refTooltip ? { ...r, refTooltip: 'Tangent to Arc' } : r;
+      }
+      if (curveTangent) {
+        const t = this.tangentLine(q.from, curveTangent, cursor, origin, dir, visible);
+        if (t) return t;
+      }
       const pp = this.parallelPerpendicular(q, q.from, cursor, origin, dir, visible);
       if (pp) return pp;
     }
@@ -263,6 +281,31 @@ export class InferenceEngine {
       if (s && Math.hypot(s.x - cursor.x, s.y - cursor.y) < POINT_PX) return { ...axisInf, point: p, ref: t, refTooltip: 'From Point' };
     }
     return null;
+  }
+
+  /**
+   * Which way geometry heads on out of a free end at `p` (in any snapped mesh):
+   * an arc's true tangent (`curved`), or a single edge's direction. Null if `p`
+   * isn't the free end of exactly one visible edge.
+   */
+  endTangent(p: Vec3): { dir: Vec3; curved: boolean } | null {
+    for (const mesh of this.meshes()) {
+      const v = mesh.vertexAt(p);
+      if (!v) continue;
+      const t = endTangent(mesh, v);
+      if (t) return t;
+    }
+    return null;
+  }
+
+  /** Cyan inference: the line on out of an arc's free end along its tangent (forward only). */
+  private tangentLine(from: Vec3, t: Vec3, cursor: { x: number; y: number }, origin: Vec3, dir: Vec3, visible: (p: Vec3) => boolean): Inference | null {
+    if (Math.abs(t.dot(this.view.forward)) > 0.95) return null;
+    const p = pointOnLineNearRay(from, t, origin, dir);
+    if (!p || p.sub(from).dot(t) <= TOL || !visible(p)) return null;
+    const s = this.view.project(p);
+    if (!s || Math.hypot(s.x - cursor.x, s.y - cursor.y) >= AXIS_PX) return null;
+    return { point: p, kind: 'tangent', tooltip: 'Tangent to Arc', dir: t };
   }
 
   /** Magenta inference: the line from the start parallel or perpendicular to the reference edge. */

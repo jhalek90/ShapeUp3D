@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { arcAround, arcPoints, drawCurve } from '../core/curves';
+import { makeGroup } from '../core/groups';
 import { Vec3 } from '../core/math';
+import { Model } from '../core/Model';
+import { buildForeignGeometry } from '../core/scene';
 import { Mesh } from '../core/Mesh';
 import { drawPolyline, drawSegments } from '../core/ops';
 import { CameraController } from '../viewport/CameraController';
@@ -352,5 +356,60 @@ describe('InferenceEngine "From Point" tracking', () => {
     // The endpoint is under the face: hovering it gives the face, so nothing is tracked.
     expect(at(p(40, 30), 2, 2).kind).toBe('on-face');
     expect(at(p(-50, 30), 0, 3).kind).not.toBe('from-point');
+  });
+});
+
+describe('InferenceEngine tangent (cyan) from an arc end', () => {
+  const p = (x: number, y: number, z = 0) => new Vec3(x, y, z);
+  const sixty = arcAround(p(0, 0), p(10, 0), Vec3.Z, Math.PI / 3);
+  const drawArc = (m: Mesh, arc = sixty) => drawCurve(m, arcPoints(arc, 6), false, { kind: 'arc', center: arc.center, normal: arc.axis, radius: arc.radius });
+  const t = p(-Math.sin(Math.PI / 3), Math.cos(Math.PI / 3));
+
+  it('a line from the free end of an arc infers its tangent, forward only', () => {
+    const { at } = setup((m) => drawArc(m));
+    const from = sixty.end;
+    const r = at(from.addScaled(t, 20), 0, 3, { from });
+    expect(r.kind).toBe('tangent');
+    expect(r.tooltip).toBe('Tangent to Arc');
+    expect(r.point.sub(from).cross(t).length()).toBeLessThan(1e-6);
+    expect(r.point.sub(from).dot(t)).toBeGreaterThan(0);
+    // Backwards (into the arc's side) is not tangent.
+    expect(at(from.addScaled(t, -20), 0, 3, { from }).kind).not.toBe('tangent');
+  });
+
+  it('↓ locks the tangent', () => {
+    const { at } = setup((m) => drawArc(m));
+    const from = sixty.end;
+    const cur = at(from.addScaled(t, 20), 0, 3, { from });
+    const locks = new InferenceLocks();
+    locks.keyDown({ key: 'ArrowDown' } as KeyboardEvent, cur, from);
+    const r = at(p(40, 40), 0, 0, { from, lock: locks.lock(from) });
+    expect(r.kind).toBe('tangent');
+    expect(r.point.sub(from).cross(t).length()).toBeLessThan(1e-6);
+  });
+
+  it('an axis that runs on tangent to the arc says so', () => {
+    const quarter = arcAround(p(0, 0), p(10, 0), Vec3.Z, Math.PI / 2);
+    const { at } = setup((m) => drawArc(m, quarter));
+    const from = quarter.end; // (0, 10): the tangent is −red
+    const r = at(p(-20, 10), 0, 3, { from });
+    expect(r.kind).toBe('axis');
+    expect(r.axis).toBe('x');
+    expect(r.refTooltip).toBe('Tangent to Arc');
+    const back = at(p(20, 10), 0, 3, { from });
+    expect(back.axis).toBe('x');
+    expect(back.refTooltip).toBeUndefined();
+  });
+
+  it('finds the tangent of an arc inside a group (world copies keep curve ids)', () => {
+    const model = new Model();
+    model.transact('Arc', (m) => drawArc(m));
+    model.transact('Group', (m, mdl) => makeGroup(mdl, m, [], [...m.edges.values()], [], 'group'));
+    const camera = new CameraController();
+    camera.setSize(W, H);
+    const engine = new InferenceEngine(() => ({ active: model.active, foreign: buildForeignGeometry(model) }), viewFromCamera(camera, () => ({ width: W, height: H })));
+    const tan = engine.endTangent(sixty.end)!;
+    expect(tan.curved).toBe(true);
+    expect(tan.dir.distanceTo(t)).toBeLessThan(1e-9);
   });
 });
