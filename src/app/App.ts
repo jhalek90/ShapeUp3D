@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Vec3 } from '../core/math';
 import { Model } from '../core/Model';
 import { explode, makeGroup } from '../core/groups';
+import { flipAlong, type MirrorAxis } from '../core/mirror';
 import { eraseEdges, eraseFaces } from '../core/ops';
 import { ForeignCache, type ForeignGeometry } from '../core/scene';
 import { InferenceEngine, viewFromCamera } from '../inference/InferenceEngine';
@@ -11,6 +12,7 @@ import { EraserTool } from '../tools/EraserTool';
 import { EdgeTreatmentTool } from '../tools/EdgeTreatmentTool';
 import { FollowMeTool } from '../tools/FollowMeTool';
 import { LineTool } from '../tools/LineTool';
+import { MirrorTool } from '../tools/MirrorTool';
 import { MoveTool } from '../tools/MoveTool';
 import { OrbitTool, PanTool, ZoomTool } from '../tools/navigationTools';
 import { OffsetTool } from '../tools/OffsetTool';
@@ -107,6 +109,7 @@ export class App {
       new MoveTool(),
       new RotateTool(),
       new ScaleTool(),
+      new MirrorTool(),
       new TapeMeasureTool(),
       new ProtractorTool(),
       new SolidTool('union', 'union', 'U', (op, insts) => this.solids.run(op, insts)),
@@ -140,6 +143,15 @@ export class App {
       M: () => this.tools.activate('move'),
       Q: () => this.tools.activate('rotate'),
       S: () => this.tools.activate('scale'),
+      // SketchUp has no Mirror tool; Shift+M ("mirror move") was free.
+      'Shift+M': () => this.tools.activate('mirror'),
+      // Flip Along (SketchUp's context menu): Alt+X/Y/Z on world axes, Alt+Shift on the group's own.
+      'Alt+X': () => this.flipSelection('x', 'world'),
+      'Alt+Y': () => this.flipSelection('y', 'world'),
+      'Alt+Z': () => this.flipSelection('z', 'world'),
+      'Alt+Shift+X': () => this.flipSelection('x', 'own'),
+      'Alt+Shift+Y': () => this.flipSelection('y', 'own'),
+      'Alt+Shift+Z': () => this.flipSelection('z', 'own'),
       T: () => this.tools.activate('tape'),
       U: () => this.tools.activate('union'),
       B: () => this.tools.activate('subtract'),
@@ -241,6 +253,23 @@ export class App {
       for (const inst of instances) explode(model, m, inst);
     });
     this.selection.clear();
+  }
+
+  /** Flip Along: mirrors the selection in place along an axis through its centre. */
+  flipSelection(axis: MirrorAxis, frame: 'world' | 'own'): void {
+    const { faces, edges, instances } = this.selection;
+    if (faces.length + edges.length + instances.length === 0) {
+      this.statusBar.setHint('Select something to flip first.');
+      return;
+    }
+    if (frame === 'own' && instances.length === 0) {
+      this.statusBar.setHint("Flip along the group's axes needs a group or component selected.");
+      return;
+    }
+    this.tools.cancel();
+    const name = { x: 'Red', y: 'Green', z: 'Blue' }[axis];
+    this.model.transact(`Flip Along ${name}`, (m, model) => flipAlong(model, m, { faces, edges, instances }, axis, frame));
+    this.statusBar.setHint(`Flipped along ${frame === 'own' ? "the group's own" : 'the'} ${name.toLowerCase()} axis.`);
   }
 
   intersect(mode: 'model' | 'selection' | 'context'): void {
@@ -349,6 +378,13 @@ export class App {
         { label: 'Make Group', shortcut: 'Ctrl+G', run: () => this.makeGroup('group') },
         { label: 'Make Component', shortcut: 'G', run: () => this.makeGroup('component') },
         { label: 'Explode', run: () => this.explodeSelection() },
+        { separator: true },
+        { label: 'Flip Along Red', shortcut: 'Alt+X', run: () => this.flipSelection('x', 'world') },
+        { label: 'Flip Along Green', shortcut: 'Alt+Y', run: () => this.flipSelection('y', 'world') },
+        { label: 'Flip Along Blue', shortcut: 'Alt+Z', run: () => this.flipSelection('z', 'world') },
+        { label: "Flip Along Group's Red", shortcut: 'Alt+Shift+X', run: () => this.flipSelection('x', 'own') },
+        { label: "Flip Along Group's Green", shortcut: 'Alt+Shift+Y', run: () => this.flipSelection('y', 'own') },
+        { label: "Flip Along Group's Blue", shortcut: 'Alt+Shift+Z', run: () => this.flipSelection('z', 'own') },
         { label: 'Close Group', shortcut: 'Esc', run: () => this.model.exit() },
         { separator: true },
         { label: 'Intersect Faces with Model', run: () => this.intersect('model') },
@@ -361,6 +397,7 @@ export class App {
       'Tools',
       [
         { label: 'Follow Me', shortcut: 'W', run: () => this.tools.activate('followme') },
+        { label: 'Mirror', shortcut: 'Shift+M', run: () => this.tools.activate('mirror') },
         { label: 'Fillet (round edges)', shortcut: 'K', run: () => this.tools.activate('fillet') },
         { label: 'Chamfer (bevel edges)', shortcut: 'Shift+K', run: () => this.tools.activate('chamfer') },
         { separator: true },
@@ -418,6 +455,7 @@ export class App {
       { type: 'tool', id: 'move' },
       { type: 'tool', id: 'rotate' },
       { type: 'tool', id: 'scale' },
+      { type: 'tool', id: 'mirror' },
       { type: 'separator' },
       { type: 'tool', id: 'tape' },
       { type: 'tool', id: 'protractor' },
