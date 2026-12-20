@@ -83,4 +83,5 @@ Ask the user before touching the server.
 - `buildFromTriangles` (STL import path) can fail on collinear outline points and on some re-triangulated annuli: feed it clean triangles (Follow Me drops straight-through points first) and check results with `analyzeMesh` on the mesh itself, not on a re-import of its triangles.
 - Long status hints must stay short-ish; `#status-hint` has `min-width: 0` so it ellipsizes instead of widening the page (a wide page shifts every click in headless tests).
 - In tests, change an instance's transform inside `model.transact`, or `model.toJSON()` returns stale cached JSON.
+- Fillet/Chamfer (`solids/fillet.ts`) are Manifold cut/fill prisms per edge plus ball corners, not local mesh edits; shortcuts K / Shift+K. `model.showPreview(fn, { scope: 'all' })` is needed when a preview changes a definition mesh (else undo/preview restore skips it).
 - Vite dev: browser scripts can `await import('/src/core/…ts')` to build test geometry with the app's own modules.

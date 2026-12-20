@@ -316,6 +316,11 @@ function pointInside(p: Vec3, tris: readonly Triangle[]): boolean {
   return hits % 2 === 1;
 }
 
+/** A plain mesh (already in the wanted coordinates) as a Manifold; throws a readable error if it's not a clean solid. */
+export function meshToManifold(api: ManifoldToplevel, mesh: Mesh, label: string): Manifold {
+  return toManifold(api, { mesh, name: label, toWorld: Transform.IDENTITY }, label);
+}
+
 /** A body mesh as a Manifold, in world coordinates. Throws a readable error if it's not a clean solid. */
 function toManifold(api: ManifoldToplevel, part: BodyPart, bodyLabel: string): Manifold {
   const index = new Map<Vertex, number>();
@@ -348,7 +353,7 @@ function toManifold(api: ManifoldToplevel, part: BodyPart, bodyLabel: string): M
   }
 }
 
-function trianglesOf(props: ArrayLike<number>, numProp: number, triVerts: ArrayLike<number>): Triangle[] {
+export function trianglesOf(props: ArrayLike<number>, numProp: number, triVerts: ArrayLike<number>): Triangle[] {
   const at = (i: number) => new Vec3(props[i * numProp]!, props[i * numProp + 1]!, props[i * numProp + 2]!);
   const out: Triangle[] = [];
   for (let i = 0; i < triVerts.length; i += 3) out.push([at(triVerts[i]!), at(triVerts[i + 1]!), at(triVerts[i + 2]!)]);
