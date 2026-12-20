@@ -157,7 +157,7 @@ export class Arc3Tool implements Tool {
     if (this.arc) o.polyline(arcPoints(this.arc, this.segments), { color: '#111', width: 1.5 });
     else if (this.start && cur) o.line(this.start.point, this.mid ?? cur.point, { color: (!this.mid && inferenceColor(cur)) || '#111', width: 1.5, dash: this.mid ? [4, 3] : undefined });
     if (this.mid) o.marker(this.mid, 'circle', '#111');
-    if (cur) drawInference(o, this.tangent ? { ...cur, kind: 'free', tooltip: 'Tangent to Edge' } : cur, this.last);
+    if (cur) drawInference(o, this.tangent ? { ...cur, kind: 'free', tooltip: 'Tangent to Edge', ref: undefined, refTooltip: undefined } : cur, this.last);
     if (this.arc && this.tangent) o.marker(this.arc.start, 'circle', '#18b8d2');
   }
 

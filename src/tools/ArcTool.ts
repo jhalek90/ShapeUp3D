@@ -151,7 +151,7 @@ export class ArcTool implements Tool {
       o.line(this.start.point, this.end ?? cur.point, { color: (!this.end && inferenceColor(cur)) || '#111', width: 1.5 });
     }
     const tip = this.tangent ? 'Tangent to Edge' : this.halfCircle ? 'Half Circle' : null;
-    if (cur) drawInference(o, tip ? { ...cur, kind: 'free', tooltip: tip } : cur, this.last);
+    if (cur) drawInference(o, tip ? { ...cur, kind: 'free', tooltip: tip, ref: undefined, refTooltip: undefined } : cur, this.last);
     if (this.arc && this.tangent) o.marker(this.arc.start, 'circle', '#18b8d2');
   }
 
