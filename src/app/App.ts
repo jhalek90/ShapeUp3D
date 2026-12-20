@@ -13,6 +13,7 @@ import { FollowMeTool } from '../tools/FollowMeTool';
 import { LineTool } from '../tools/LineTool';
 import { MoveTool } from '../tools/MoveTool';
 import { OrbitTool, PanTool, ZoomTool } from '../tools/navigationTools';
+import { OffsetFacesTool } from '../tools/OffsetFacesTool';
 import { OffsetTool } from '../tools/OffsetTool';
 import { PushPullTool } from '../tools/PushPullTool';
 import { RectangleTool } from '../tools/RectangleTool';
@@ -33,9 +34,11 @@ import { CameraController, type StandardView } from '../viewport/CameraControlle
 import { InputRouter } from '../viewport/InputRouter';
 import { ModelRenderer } from '../viewport/ModelRenderer';
 import { Overlay } from '../viewport/Overlay';
+import { PrintOverlay } from '../viewport/PrintOverlay';
 import { Viewport } from '../viewport/Viewport';
 import { DocumentController } from './DocumentController';
 import { InspectorController } from './InspectorController';
+import { PrintController } from './PrintController';
 import { SolidController } from './SolidController';
 import { StlController } from './StlController';
 import { Selection } from './Selection';
@@ -56,6 +59,7 @@ export class App {
   readonly stl: StlController;
   readonly solids: SolidController;
   readonly inspector: InspectorController;
+  readonly print: PrintController;
 
   constructor() {
     this.viewport = new Viewport(byId('viewport'), this.camera);
@@ -74,6 +78,7 @@ export class App {
       guides.drawPoints(overlay);
       for (const [a, b] of this.stl.problems) overlay.line(a, b, { color: '#e02424', width: 3 });
       for (const [a, b, color] of this.inspector.marks) overlay.line(a, b, { color, width: 3 });
+      for (const [a, b, color] of this.print.marks) overlay.line(a, b, { color, width: 3 });
       this.tools.draw(overlay);
     });
 
@@ -104,6 +109,7 @@ export class App {
       new FollowMeTool(),
       new EdgeTreatmentTool('fillet'),
       new EdgeTreatmentTool('chamfer'),
+      new OffsetFacesTool(),
       new MoveTool(),
       new RotateTool(),
       new ScaleTool(),
@@ -180,6 +186,9 @@ export class App {
       () => this.zoomExtents(),
     );
     this.inspector = new InspectorController(this.model, this.selection, this.format, (text) => this.statusBar.setHint(text));
+    this.print = new PrintController(this.model, this.selection, this.format, this.camera, new PrintOverlay(this.viewport.scene), (text) =>
+      this.statusBar.setHint(text),
+    );
     this.solids = new SolidController(this.model, this.selection, this.stl, (text) => this.statusBar.setHint(text), (insts) => void this.inspector.open(insts));
     this.statusBar.onUnitsChange = (unit) => {
       this.format.unit = unit;
@@ -381,6 +390,19 @@ export class App {
       ],
       'left',
     );
+    const printMenu = new Menu(
+      'Print',
+      [
+        { label: 'Offset Faces (fit tolerance)', run: () => this.tools.activate('offsetfaces') },
+        { label: 'Offset Solid…', run: () => void this.print.offsetSolid() },
+        { label: 'Shell / Hollow…', run: () => void this.print.shell() },
+        { separator: true },
+        { label: 'Wall Thickness Check…', run: () => void this.print.wallCheck() },
+        { label: 'Overhang Check…', run: () => void this.print.overhangCheck() },
+        { label: 'Clear Print Overlays', run: () => this.print.clear() },
+      ],
+      'left',
+    );
     const fileMenu = new Menu(
       'File',
       [
@@ -399,6 +421,7 @@ export class App {
       { type: 'menu', menu: fileMenu },
       { type: 'menu', menu: editMenu },
       { type: 'menu', menu: toolsMenu },
+      { type: 'menu', menu: printMenu },
       { type: 'separator' },
       { type: 'tool', id: 'select' },
       { type: 'tool', id: 'eraser' },

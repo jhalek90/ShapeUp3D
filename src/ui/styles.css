@@ -326,3 +326,18 @@ body {
   border-radius: 4px;
   font: inherit;
 }
+
+/* Print menu: orientation table in the overhang report. */
+.print-table {
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.print-table th,
+.print-table td {
+  padding: 3px 10px 3px 0;
+  text-align: left;
+}
+.print-table tr.best td {
+  font-weight: 600;
+}
