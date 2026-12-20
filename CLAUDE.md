@@ -85,3 +85,6 @@ Ask the user before touching the server.
 - In tests, change an instance's transform inside `model.transact`, or `model.toJSON()` returns stale cached JSON.
 - Fillet/Chamfer (`solids/fillet.ts`) are Manifold cut/fill prisms per edge plus ball corners, not local mesh edits; shortcuts K / Shift+K. `model.showPreview(fn, { scope: 'all' })` is needed when a preview changes a definition mesh (else undo/preview restore skips it).
 - Vite dev: browser scripts can `await import('/src/core/…ts')` to build test geometry with the app's own modules.
+- Mirrored (negative-determinant) instance transforms are allowed: anything that turns a placed mesh into triangles must reverse the winding when `t.isMirroring()` (renderer, `modelTriangles`, booleans, wall checks); loose faces are re-wound in `transformVertices` / `Mesh.applyTransform`. Mirror is `Shift+M`, Arc 3pt `Shift+A`, Flip Along `Alt(+Shift)+X/Y/Z`.
+- Tools that call `model.showPreview(fn)` must call `model.beginPreview()` first, or the preview silently does nothing.
+- Headless tests in a worktree: node_modules links to the main folder, so Vite refuses to serve the Manifold WASM unless a scratch config adds `server.fs.allow: [<worktree>, 'D:/projects/openSketchup/node_modules']` (run `npx vite --config <scratch>.mjs`).
