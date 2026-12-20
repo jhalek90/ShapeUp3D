@@ -35,6 +35,13 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
 - `F` Offset: click a face, move in/out, click or type a distance.
 - `P` Push/Pull: click a face, move, click (or type a distance). Ctrl keeps the original face.
   Type a new value right after to change it; double-click a face to repeat.
+- `W` Follow Me (toolbar / Tools menu): click the profile face, then the path. Clicking one edge uses its
+  whole circle or arc, or the chain of loose edges it starts (corners are mitred). Alt+click a face to follow
+  its outline (e.g. chamfer the top of a box with a triangle drawn on its side). Shift+click a straight edge
+  to revolve (lathe) around it: type an angle (`90`) and/or segments (`12s`), also right after to change it.
+  Or select the path first (edges, or a face for its outline), pick the tool and click the profile. The result
+  shows while hovering. A profile drawn on a solid's face adds to it when swept outward and cuts when swept
+  inward; a loose profile starting inside a solid cuts a groove. Tap Ctrl to switch Auto / Add / Cut.
 - `M` Move: moves the selection (or what's under the cursor). Tap Ctrl to copy;
   after a copy type `x5` for an array or `/5` to divide.
 - `Q` Rotate: click center, click reference, click/type angle (snaps to 15°). Arrow keys pick the axis.

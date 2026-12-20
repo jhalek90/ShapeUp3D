@@ -5,6 +5,8 @@ import { buildFromTriangles } from '../core/importMesh';
 import { Vec3 } from '../core/math';
 import { Mesh, type Edge, type Face } from '../core/Mesh';
 import { Model } from '../core/Model';
+import { makeGroup } from '../core/groups';
+import { Transform } from '../core/affine';
 import { drawPolyline } from '../core/ops';
 import { pushPull } from '../core/pushpull';
 import { analyzeMesh, isWatertight } from '../core/solid';
@@ -244,7 +246,7 @@ describe('Follow Me merging with solids', () => {
     expect(solidVolume(m)).toBeCloseTo(1000 + 2000, 4);
   });
 
-  it('is one undo step in a model transaction, and works inside an open group', () => {
+  it('is one undo step in a model transaction', () => {
     const model = new Model();
     model.transact('Draw', (m) => {
       drawPolyline(m, [v(0, 0, 0), v(0, 10, 0), v(0, 10, 10), v(0, 0, 10)], true);
@@ -257,6 +259,29 @@ describe('Follow Me merging with solids', () => {
     expect(solidVolume(model.active)).toBeCloseTo(2000, 6);
     model.undo();
     expect(JSON.stringify(model.toJSON())).toBe(before);
+  });
+});
+
+describe('Follow Me in an open group', () => {
+  it('sweeps inside the group being edited, leaving the outside alone', () => {
+    const model = new Model();
+    model.transact('Box', (m) => box(m, 0, 0, 20, 20, 10));
+    const inst = model.transact('Make Group', (m, mdl) => makeGroup(mdl, m, [...m.faces.values()], [...m.edges.values()], [], 'group'))!;
+    model.transact('Move', () => {
+      inst.transform = Transform.translation(v(100, 0, 0)).multiply(inst.transform);
+    });
+    model.enter(inst.id);
+    // In the open group, geometry is in world coordinates: the box now spans x 100..120.
+    model.transact('Profile', (m) => drawPolyline(m, [v(105, 5, 10), v(109, 5, 10), v(109, 9, 10), v(105, 9, 10)], true));
+    const face = [...model.active.faces.values()].find((f) => f.outer.length === 4 && f.outer.every((x) => x.pos.z === 10) && f.outer.some((x) => x.pos.x === 109))!;
+    model.transact('Path', (m) => drawPolyline(m, [v(105, 5, 10), v(105, 5, 20)], false));
+    const pathIds = [...model.active.edges.values()].filter((e) => e.faces.size === 0).map((e) => e.id);
+    const r = model.transact('Follow Me', (m) => followMe(api, m, face.id, { kind: 'edges', edgeIds: pathIds }));
+    expect(r.action).toBe('merged');
+    expect(solidVolume(model.active)).toBeCloseTo(4000 + 160, 3);
+    model.exit();
+    expect(model.mesh.faces.size).toBe(0);
+    expect(model.mesh.instances.size).toBe(1);
   });
 });
 
@@ -382,5 +407,44 @@ describe('Follow Me randomized', () => {
     }
     expect(ok).toBeGreaterThan(N * 0.6);
     expect(ok + refused).toBeGreaterThan(N * 0.9);
+  });
+});
+
+describe('Follow Me randomized merges and cuts', () => {
+  it('random bosses, pockets and grooves on solids stay clean solids with the right volume', () => {
+    const rand = rng(85);
+    for (let i = 0; i < 40; i++) {
+      const m = new Mesh();
+      const groove = i % 2 === 1;
+      let before: number;
+      let r;
+      if (groove) {
+        cylinder(m, 20, 30);
+        before = analyzeMesh(m).volume;
+        const x0 = 12 + rand() * 6;
+        const z0 = 2 + rand() * 20;
+        const w = 1 + rand() * 6;
+        const h = 1 + rand() * 6;
+        const f = profile(m, [v(x0, 0, z0), v(x0 + w, 0, z0), v(x0 + w, 0, z0 + h), v(x0, 0, z0 + h)]);
+        const deg = 30 + Math.floor(rand() * 331);
+        r = run(m, f, { kind: 'axis', point: v(0, 0), dir: Vec3.Z, angle: (deg * Math.PI) / 180, segments: 4 + Math.floor(rand() * 30) });
+      } else {
+        box(m, 0, 0, 30, 30, 20);
+        before = analyzeMesh(m).volume;
+        const x0 = 3 + rand() * 15;
+        const y0 = 3 + rand() * 15;
+        const s = 1 + rand() * 8;
+        const f = profile(m, [v(x0, y0, 20), v(x0 + s, y0, 20), v(x0 + s, y0 + s, 20), v(x0, y0 + s, 20)]);
+        const len = (rand() < 0.5 ? -1 : 1) * (1 + rand() * 15);
+        r = run(m, f, edgesPath(path(m, [v(x0, y0, 20), v(x0, y0, 20 + len)])));
+        expect(r.action).toBe(len > 0 ? 'merged' : 'cut');
+        // A straight sweep is push/pull: exact volume change (a pocket deeper than the block goes through).
+        const depth = len > 0 ? len : -Math.min(-len, 20);
+        expect(solidVolume(m)).toBeCloseTo(before + s * s * depth, 2);
+      }
+      const after = solidVolume(m);
+      if (r.action === 'cut') expect(after).toBeLessThan(before + 1e-6);
+      else expect(after).toBeGreaterThan(before - 1e-6);
+    }
   });
 });
