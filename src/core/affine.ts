@@ -42,6 +42,27 @@ export class Transform {
     return Transform.translation(anchor).multiply(s).multiply(Transform.translation(Vec3.from(anchor).negate()));
   }
 
+  /**
+   * Reflection in the plane through `point` with normal `normal`. Its determinant
+   * is -1: geometry placed with it is mirrored, so face windings must be reversed
+   * wherever its triangles are used (renderer, STL, booleans).
+   */
+  static mirror(point: XYZ, normal: XYZ): Transform {
+    const n = Vec3.from(normal).normalize();
+    const d = 2 * n.dot(point);
+    const { x, y, z } = n;
+    return new Transform([
+      1 - 2 * x * x, -2 * x * y, -2 * x * z, d * x,
+      -2 * x * y, 1 - 2 * y * y, -2 * y * z, d * y,
+      -2 * x * z, -2 * y * z, 1 - 2 * z * z, d * z,
+    ]); // prettier-ignore
+  }
+
+  /** True if this transform mirrors (negative determinant): it turns windings inside out. */
+  isMirroring(): boolean {
+    return this.determinant() < 0;
+  }
+
   apply(p: XYZ): Vec3 {
     const m = this.m;
     return new Vec3(

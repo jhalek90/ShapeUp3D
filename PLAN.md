@@ -126,6 +126,8 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 | Z | Zoom | Shift+Z | Zoom extents |
 | G | Make group/component | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | U / B / I | Union / Subtract / Intersect | W | Follow Me (no SketchUp default) |
+| Shift+M | Mirror (no SketchUp default) | Shift+A | Arc 3pt |
+| Alt+X / Y / Z | Flip Along red / green / blue | Alt+Shift+X / Y / Z | Flip Along the group's own axes |
 
 Mouse: middle-drag orbit, Shift+middle-drag pan, wheel zooms toward cursor.
 Arrow keys lock inference axes (→ red, ← green, ↑ blue, ↓ parallel/perpendicular);
@@ -177,8 +179,8 @@ Measurements box wired to the parser. Deploy instructions.
 - Edit menu + Ctrl+Z / Ctrl+Y.
 - Intersection inference: edge × edge and edge through face (black ✕).
 - Locked lines (arrows / Shift) stop exactly where they meet a hovered edge or face.
-- Still to add later: parallel/perpendicular (magenta) inference, "from point"
-  dotted-line tracking.
+- Parallel/perpendicular (magenta) inference and "From Point" tracking came with the
+  mirror task (see M10 → Mirror and drawing gaps).
 
 ### M4 — Core editing ✅
 - **Select**: click / double-click (neighbours) / triple-click (connected),
@@ -219,7 +221,8 @@ Measurements box wired to the parser. Deploy instructions.
   circles; double-click repeats.
 - Push/Pull of circles/arcs makes soft, smooth side edges; the renderer shades across
   smooth edges so cylinders and round holes look round.
-- Not yet: 3-point arc, pie, tangent-arc inference, offset of selected edges (only faces).
+- 3-point arc, Pie and tangent-arc inference came later (M10 → Mirror and drawing gaps).
+- Not yet: offset of selected edges (only faces).
 
 ### M6a — Files, measuring, scale ✅
 - **Files**: native `.su3d` (versioned JSON: geometry, guides, units, camera),
@@ -254,7 +257,8 @@ Measurements box wired to the parser. Deploy instructions.
   entering/leaving groups. Saved files always have groups closed; unused
   definitions are dropped.
 - Fix: axes pointing at the viewer (blue in Top view) no longer capture the cursor.
-- Not yet: outliner panel, component naming/browser, Make Unique, mirrored scales.
+- Mirrored placements (negative determinant) came with the Mirror tool (M10).
+- Not yet: outliner panel, component naming/browser, Make Unique.
 
 ### M7 — STL import/export ✅
 - **Export** (File → Export STL…, Ctrl+E): binary or ASCII, mm or inches, whole
@@ -433,6 +437,44 @@ Measurements box wired to the parser. Deploy instructions.
   prism), keeping curve ids / colours on the rebuilt solid. Checks don't look for the rounding hitting
   other features of the part away from the two faces (Manifold keeps it a valid solid, but it may cut
   into them). A component's definition changes for all its copies.
+
+#### Mirror and drawing gaps ✅
+- **Mirror** (`Shift+M`, `tools/MirrorTool.ts`, `core/mirror.ts`): mirrors the selection (loose geometry
+  in the edit context, groups, components) in a plane: a hovered face's plane, an axis plane through the
+  origin (→ ← ↑), or three points. Copy by default, Ctrl tap = in place; live preview; typed offset of the
+  plane along its normal (re-typing right after redoes it). `Transform.mirror` (det −1).
+- **Flip Along** (Edit menu, `Alt+X/Y/Z`; `Alt+Shift+…` = the group's own axes through its own box
+  centre): in place through the centre of the selection's bounding box.
+- Orientation: loose faces moved as a whole are re-wound whenever the map turns their normal inside out
+  (`transformVertices`: mirrors and negative Scale factors, now allowed when typed); `Mesh.applyTransform`
+  reverses loops for mirroring transforms (entering/leaving a mirrored group, so push/pull etc. inside work).
+  Mirrored instances keep a negative-determinant transform; the renderer, STL export (`modelTriangles`),
+  booleans and wall checks reverse triangles for them; snapping copies and explode use mirrored normals.
+  `.su3d` stores the 12 numbers unchanged, so no format bump. A mirror *copy* of loose geometry removes
+  coincident opposite faces on the mirror plane and merges coplanar faces across the seam, so a half part
+  mirrored about its cut face becomes one closed solid.
+- **Arc 3pt** (`Shift+A`): start, point on arc, end (`arcThroughPoints`); `25r` fixes the radius (circle
+  through the first two points on the cursor's side), `Ns` segments; stores the centre (Center inference).
+  **Pie** (toolbar): centre, start (radius), swing (15° snaps, typed degrees); arc + radii → sector face.
+  **Tangent arc**: the 2-point Arc started at the free end of a single edge snaps its bulge to the tangent
+  arc (`tangentBulge`).
+- **Inference**: the engine remembers the last edge hovered and the last two points hovered. With a start
+  point it offers lines parallel to that edge and perpendicular to it (in the edge's faces' planes and the
+  drawing plane), magenta, after points / edges / axes and before faces; `↓` (or Shift) locks it. "From
+  Point": dotted axis lines through tracked points (over a face only those in its plane), and an axis from
+  the start stops where it lines up with a tracked point. Hidden-behind-face rule applies to all of them.
+- Tests: `core/mirror.test.ts` (box, L-prism, half part joined, cylinder centres, negative scale, undo/redo,
+  component STL volume + binary round trip, nested group/explode, editing inside a mirrored group,
+  Flip Along world/own, `.su3d` round trip), `solids/mirror.test.ts` (half faucet ring + mirror copy +
+  Union = one watertight solid of twice the volume; Subtract with a mirrored tool), curves (3-point arc,
+  typed radius centre, pie face, tangent bulge), inference (parallel, perpendicular, priorities, hidden,
+  ↓ lock, From Point incl. over faces and hidden points). Browser-checked: half ring → Mirror (→) → Union →
+  STL export volume exact; magenta parallel/perpendicular, From Point, 3-point arc + Center inference.
+- Not yet: mirrored copies don't intersect geometry they overlap (only exact seam faces cancel);
+  perpendicular offers only the edge's face planes and the drawing plane (not every direction); the
+  reference edge / tracked points are taken immediately on hover (no pause needed) and kept until
+  replaced; no tangent inference for the 3-point arc or for continuing from an arc's end in the Line
+  tool; Flip Along on several groups with "own axes" flips each about its own centre.
 
 #### Print helpers ✅
 - **Print menu** (`app/PrintController.ts`): Offset Faces (tool), Offset Solid…, Shell / Hollow…, Wall

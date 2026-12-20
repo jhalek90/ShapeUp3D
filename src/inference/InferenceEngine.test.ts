@@ -4,6 +4,7 @@ import { Vec3 } from '../core/math';
 import { Mesh } from '../core/Mesh';
 import { drawPolyline, drawSegments } from '../core/ops';
 import { CameraController } from '../viewport/CameraController';
+import { InferenceLocks } from '../tools/locks';
 import { AXIS_DIRS, InferenceEngine, viewFromCamera, type InferenceQuery } from './InferenceEngine';
 
 const W = 1000;
@@ -227,5 +228,129 @@ describe('InferenceEngine in Top view', () => {
     const r = at(new Vec3(22, 21, 0), 0, 0, { from: new Vec3(20, 20, 0) });
     expect(r.axis).not.toBe('z');
     expect(r.point.z).toBeCloseTo(0, 6);
+  });
+});
+
+describe('InferenceEngine parallel / perpendicular (magenta)', () => {
+  const p = (x: number, y: number, z = 0) => new Vec3(x, y, z);
+  /** An oblique reference edge on the ground, hovered first (not at its midpoint). */
+  const oblique = (m: Mesh) => drawSegments(m, [[p(0, 0), p(30, 20)]]);
+  const d = p(30, 20).normalize();
+  const perp = d.cross(Vec3.Z).normalize();
+  const from = p(60, -20);
+
+  it('infers a line parallel to the last edge hovered', () => {
+    const { at } = setup(oblique);
+    expect(at(p(10, 20 / 3), 1, 0).kind).toBe('on-edge');
+    const r = at(from.addScaled(d, 25), 0, 3, { from });
+    expect(r.kind).toBe('parallel');
+    expect(r.tooltip).toBe('Parallel to Edge');
+    const off = r.point.sub(from);
+    expect(off.cross(d).length()).toBeLessThan(1e-6);
+    expect(r.refEdge).toBeDefined();
+  });
+
+  it('infers a line perpendicular to it (in the drawing plane)', () => {
+    const { at } = setup(oblique);
+    at(p(10, 20 / 3), 1, 0);
+    const r = at(from.addScaled(perp, 25), 0, 3, { from });
+    expect(r.kind).toBe('perpendicular');
+    expect(r.tooltip).toBe('Perpendicular to Edge');
+    expect(r.point.sub(from).dot(d)).toBeCloseTo(0, 6);
+    expect(r.point.z).toBeCloseTo(0, 6);
+  });
+
+  it('points and axes win over parallel', () => {
+    // An endpoint lying on the parallel line wins.
+    const { at } = setup((m) => {
+      oblique(m);
+      drawSegments(m, [[from.addScaled(d, 25), from.addScaled(d, 25).add(p(0, 0, 10))]]);
+    });
+    at(p(10, 20 / 3), 1, 0);
+    expect(at(from.addScaled(d, 25), 2, 2, { from }).kind).toBe('endpoint');
+    // A reference edge almost along red: the red axis wins where both are near.
+    const near = setup((m) => drawSegments(m, [[p(0, 40), p(30, 40.6)]]));
+    near.at(p(10, 40.2), 0, 1);
+    const r = near.at(from.add(p(20, 0.2)), 0, 0, { from });
+    expect(r.kind).toBe('axis');
+    expect(r.axis).toBe('x');
+  });
+
+  it('ignores a parallel line hidden behind a face', () => {
+    const { at } = setup((m) => {
+      oblique(m);
+      drawPolyline(m, [p(45, -60, 10), p(110, -60, 10), p(110, 40, 10), p(45, 40, 10)], true, { facing: Vec3.Z });
+    });
+    at(p(10, 20 / 3), 1, 0);
+    const r = at(from.addScaled(d, 25), 0, 3, { from });
+    expect(r.kind).toBe('on-face');
+    expect(r.point.z).toBeCloseTo(10, 6);
+  });
+
+  it('↓ locks the parallel direction; ↓ again unlocks', () => {
+    const { at } = setup(oblique);
+    at(p(10, 20 / 3), 1, 0);
+    const cur = at(from.addScaled(d, 25), 0, 3, { from });
+    const locks = new InferenceLocks();
+    locks.keyDown({ key: 'ArrowDown' } as KeyboardEvent, cur, from);
+    const lock = locks.lock(from);
+    expect(lock?.kind).toBe('line');
+    // Far off the line, the point still lands on it.
+    const r = at(p(20, -60), 0, 0, { from, lock });
+    expect(r.kind).toBe('parallel');
+    expect(r.point.sub(from).cross(d).length()).toBeLessThan(1e-6);
+    locks.keyDown({ key: 'ArrowDown' } as KeyboardEvent, r, from);
+    expect(locks.lock(from)).toBeNull();
+  });
+});
+
+describe('InferenceEngine "From Point" tracking', () => {
+  const p = (x: number, y: number, z = 0) => new Vec3(x, y, z);
+  const post = (m: Mesh) => drawSegments(m, [[p(40, 30), p(40, 50)]]);
+
+  it('after hovering an endpoint, lines up with it along an axis', () => {
+    const { at } = setup(post);
+    expect(at(p(40, 30), 2, 2).kind).toBe('endpoint');
+    const r = at(p(5, 30), 0, 3);
+    expect(r.kind).toBe('from-point');
+    expect(r.tooltip).toBe('From Point');
+    expect(r.axis).toBe('x');
+    expect(r.point.y).toBeCloseTo(30, 6);
+    expect(r.point.z).toBeCloseTo(0, 6);
+    expect(r.ref?.equals(p(40, 30))).toBe(true);
+  });
+
+  it('an axis from the start point stops where it lines up with the tracked point', () => {
+    const { at } = setup(post);
+    at(p(40, 30), 2, 2);
+    const from = p(0, 0);
+    const r = at(p(40, 0), 4, 2, { from });
+    expect(r.kind).toBe('axis');
+    expect(r.axis).toBe('x');
+    expect(r.point.distanceTo(p(40, 0))).toBeLessThan(1e-9);
+    expect(r.refTooltip).toBe('From Point');
+  });
+
+  it('works over a face for lines in its plane, and endpoints still win', () => {
+    const { at } = setup((m) => {
+      drawPolyline(m, [p(-20, -20), p(30, -20), p(30, 60), p(-20, 60)], true);
+      drawSegments(m, [[p(60, 25), p(70, 25)]]);
+    });
+    at(p(60, 25), 2, 2);
+    const r = at(p(0, 25), 0, 3);
+    expect(r.kind).toBe('from-point');
+    expect(r.point.y).toBeCloseTo(25, 6);
+    expect(r.point.z).toBeCloseTo(0, 6);
+    expect(at(p(30, 60), 2, 2).kind).toBe('endpoint');
+  });
+
+  it('does not track a point hidden behind a face', () => {
+    const { at } = setup((m) => {
+      drawSegments(m, [[p(40, 30), p(40, 50)]]);
+      drawPolyline(m, [p(-30, 0, 10), p(60, 0, 10), p(60, 60, 10), p(-30, 60, 10)], true, { facing: Vec3.Z });
+    }, 'top');
+    // The endpoint is under the face: hovering it gives the face, so nothing is tracked.
+    expect(at(p(40, 30), 2, 2).kind).toBe('on-face');
+    expect(at(p(-50, 30), 0, 3).kind).not.toBe('from-point');
   });
 });

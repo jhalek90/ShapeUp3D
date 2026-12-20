@@ -393,7 +393,8 @@ export class Mesh {
   /**
    * Moves everything in this mesh through an affine transform (used to switch a
    * group's geometry between its own coordinates and world coordinates while it's
-   * being edited). Mirroring transforms are not supported.
+   * being edited). A mirroring transform reverses every face's loops, so faces
+   * keep facing outward (their normals are mirrored, not turned inside out).
    */
   applyTransform(t: Transform): void {
     if (t.isIdentity()) return;
@@ -402,7 +403,14 @@ export class Mesh {
       v.pos = t.apply(v.pos);
       this.gridInsert(v);
     }
-    for (const f of this.faces.values()) this.updateFaceNormal(f);
+    const mirrored = t.isMirroring();
+    for (const f of this.faces.values()) {
+      if (mirrored) {
+        f.outer.reverse();
+        for (const h of f.holes) h.reverse();
+      }
+      this.updateFaceNormal(f);
+    }
     const scale = t.uniformScale();
     for (const [id, c] of this.curves) {
       if (!c.center || !c.normal) continue;

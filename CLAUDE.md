@@ -85,5 +85,7 @@ Ask the user before touching the server.
 - In tests, change an instance's transform inside `model.transact`, or `model.toJSON()` returns stale cached JSON.
 - Fillet/Chamfer (`solids/fillet.ts`) are Manifold cut/fill prisms per edge plus ball corners, not local mesh edits; shortcuts K / Shift+K. `model.showPreview(fn, { scope: 'all' })` is needed when a preview changes a definition mesh (else undo/preview restore skips it).
 - Vite dev: browser scripts can `await import('/src/core/…ts')` to build test geometry with the app's own modules.
+- Mirrored (negative-determinant) instance transforms are allowed: anything that turns a placed mesh into triangles must reverse the winding when `t.isMirroring()` (renderer, `modelTriangles`, booleans, wall checks); loose faces are re-wound in `transformVertices` / `Mesh.applyTransform`. Mirror is `Shift+M`, Arc 3pt `Shift+A`, Flip Along `Alt(+Shift)+X/Y/Z`.
+- Tools that call `model.showPreview(fn)` must call `model.beginPreview()` first, or the preview silently does nothing.
 - Print helpers (Print menu, `app/PrintController.ts`): Offset Faces sign follows the face normal (negative widens a hole); Offset Solid/Shell use Manifold Minkowski, which is slow on big meshes (~12 s at 8k triangles). Nothing print-related is stored in `.su3d`.
 - Headless tests from a worktree: its `node_modules` is a link to the main folder, so Vite refuses to serve `manifold.wasm` (fs.allow); run `npx vite --port 5199` with a scratch config that sets `server.fs.allow: ['D:/projects']`.

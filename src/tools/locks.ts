@@ -6,11 +6,14 @@ export const AXIS_NAMES: Record<Axis, string> = { x: 'Red', y: 'Green', z: 'Blue
 
 /**
  * SketchUp's inference locks for tools that pick a second point from a first:
- * arrow keys lock an axis (→ red, ← green, ↑ blue, ↓ unlock) and holding Shift
+ * arrow keys lock an axis (→ red, ← green, ↑ blue; ↓ locks a magenta parallel /
+ * perpendicular inference, or unlocks) and holding Shift
  * locks whatever is currently inferred (an axis direction or a face's plane).
  */
 export class InferenceLocks {
   private axis: Axis | null = null;
+  /** A parallel / perpendicular direction locked with ↓. */
+  private magenta: InferenceLock | null = null;
   private shift: InferenceLock | null = null;
 
   /** Handles a key press. Returns true if it changed a lock. */
@@ -18,9 +21,13 @@ export class InferenceLocks {
     const axis = ARROW_AXES[e.key];
     if (axis) {
       this.axis = this.axis === axis ? null : axis;
+      this.magenta = null;
       return true;
     }
     if (e.key === 'ArrowDown') {
+      // ↓ locks a parallel / perpendicular inference (SketchUp); pressed again, or with nothing magenta, it unlocks.
+      const lock = !this.magenta && current && (current.kind === 'parallel' || current.kind === 'perpendicular') ? lockFrom(current, from) : null;
+      this.magenta = lock;
       this.axis = null;
       return true;
     }
@@ -40,6 +47,7 @@ export class InferenceLocks {
   /** The active lock for picking a point from `from`. */
   lock(from: Vec3 | null): InferenceLock | null {
     if (this.shift) return this.shift;
+    if (this.magenta?.kind === 'line' && from) return { ...this.magenta, origin: from };
     if (this.axis && from) {
       return { kind: 'line', origin: from, dir: AXIS_DIRS[this.axis], axis: this.axis, tooltip: `On ${AXIS_NAMES[this.axis]} Axis` };
     }
@@ -53,6 +61,7 @@ export class InferenceLocks {
 
   reset(): void {
     this.axis = null;
+    this.magenta = null;
     this.shift = null;
   }
 }
@@ -60,6 +69,9 @@ export class InferenceLocks {
 function lockFrom(inf: Inference, from: Vec3 | null): InferenceLock | null {
   if (inf.kind === 'axis' && inf.axis && from) {
     return { kind: 'line', origin: from, dir: AXIS_DIRS[inf.axis], axis: inf.axis, tooltip: inf.tooltip };
+  }
+  if ((inf.kind === 'parallel' || inf.kind === 'perpendicular') && inf.dir && from) {
+    return { kind: 'line', origin: from, dir: inf.dir, tooltip: inf.tooltip, inferKind: inf.kind, refEdge: inf.refEdge };
   }
   if (inf.kind === 'on-face' && inf.face) return { kind: 'plane', plane: inf.face.plane, tooltip: 'On Face' };
   return null;

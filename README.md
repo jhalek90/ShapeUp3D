@@ -29,9 +29,16 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
 - Camera menu: standard views, perspective / parallel projection
 - `L` Line: click points; type a length (e.g. `25`, `3'6"`, `1.5m`) + Enter for exact lines.
   Arrow keys lock an axis (→ red, ← green, ↑ blue); hold Shift to lock the current inference.
+  Hover an edge, then draw: a magenta line means *Parallel to Edge* / *Perpendicular to Edge*; `↓` locks it.
+  Hover an endpoint, midpoint or centre, then move away: a dotted line along an axis (*From Point*) lines you up
+  with it without clicking it.
 - `R` Rectangle: click two corners, or click one and type `width, height`
 - `C` Circle / Polygon: click center, click or type radius. Type a number first to set sides.
-- `A` Arc: click start, click end, pull out the bulge (or type it, or a radius like `25r`).
+- `A` Arc: click start, click end, pull out the bulge (or type it, or a radius like `25r`). Started at the
+  free end of an edge it snaps to the arc tangent to that edge (*Tangent to Edge*).
+- `Shift+A` Arc 3pt: click the start, a point on the arc, then the end. Type `25r` to fix the radius, `12s` for segments.
+- Pie (toolbar): click the centre, the start of the arc (or type the radius), then swing and click (or type
+  the angle, snaps to 15°): an arc plus both radii, filled as a sector face.
 - `F` Offset: click a face, move in/out, click or type a distance.
 - `P` Push/Pull: click a face, move, click (or type a distance). Ctrl keeps the original face.
   Type a new value right after to change it; double-click a face to repeat.
@@ -71,6 +78,14 @@ Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run 
 - `Space` Select: click, double/triple-click, drag boxes; Ctrl add, Shift toggle. `Delete` erases.
 - `E` Eraser: click/drag over edges. Shift hides, Ctrl softens.
 - `S` Scale: drag a grip on the selection's box (corners uniform), or type a factor / size like `50mm`.
+  A negative factor mirrors (`-1`).
+- `Shift+M` Mirror (toolbar / Tools menu): select what to mirror (loose geometry, groups, components), then
+  click a face to mirror in its plane, press → ← ↑ for the plane through the origin square to the red / green /
+  blue axis (then click), or click three points. The result shows while hovering. Makes a copy; tap Ctrl to
+  mirror in place instead. Type a distance to move the plane along its normal (also right after, to redo it).
+  A loose half part mirrored about its cut face joins its copy into one solid; mirror groups and Union them.
+- Flip Along (Edit menu): `Alt+X` / `Alt+Y` / `Alt+Z` flip the selection along red / green / blue through
+  the centre of its box; with `Alt+Shift` a group/component flips along its own axes.
 - `T` Tape Measure: measure; from an edge leaves a parallel guide, from a point a guide point; Ctrl = measure only.
 - Protractor (toolbar): click a center and a baseline, then click or type an angle for an angled guide line.
 - Groups: select, `Ctrl+G` (group) or `G` (component). Double-click to edit inside, `Esc` or click outside to close. Edit → Explode.

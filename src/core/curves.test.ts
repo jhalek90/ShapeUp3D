@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { arcFromBulge, arcPoints, circlePoints, drawCurve, offsetFace } from './curves';
+import { arcAround, arcFromBulge, arcPoints, arcThroughPoints, tangentBulge, centerForRadius, circlePoints, drawCurve, offsetFace } from './curves';
 import { newellNormal, Vec3 } from './math';
 import { Mesh, type Face } from './Mesh';
-import { drawPolyline } from './ops';
+import { drawPolyline, drawSegments } from './ops';
 import { pushPull } from './pushpull';
 import { copyGeometry, transformVertices, translation } from './transform';
 import { triangulateFace } from './triangulate';
@@ -196,5 +196,78 @@ describe('scaling curves', () => {
     transformVertices(mesh, mesh.vertices.values(), scaling(v(0, 0), new Vec3(2, 1, 1)));
     expect(mesh.curves.get(curve)?.center).toBeUndefined();
     expect(mesh.validate()).toEqual([]);
+  });
+});
+
+describe('3-point arcs and pies', () => {
+  const p = (x: number, y: number, z = 0) => new Vec3(x, y, z);
+
+  it('finds the circle through three points and sweeps from the start past the middle to the end', () => {
+    // Quarter circle of radius 10 around (5, 5): start (15, 5), through 45°, end (5, 15).
+    const c = p(5, 5);
+    const at = (deg: number) => c.add(p(10 * Math.cos((deg * Math.PI) / 180), 10 * Math.sin((deg * Math.PI) / 180)));
+    const arc = arcThroughPoints(at(0), at(45), at(90))!;
+    expect(arc.center.distanceTo(c)).toBeLessThan(1e-9);
+    expect(arc.radius).toBeCloseTo(10, 9);
+    expect(arc.sweep).toBeCloseTo(Math.PI / 2, 9);
+    const pts = arcPoints(arc, 6);
+    expect(pts[pts.length - 1]!.distanceTo(at(90))).toBeLessThan(1e-9);
+    expect(pts.every((q) => Math.abs(q.distanceTo(c) - 10) < 1e-9)).toBe(true);
+    expect(pts[3]!.distanceTo(at(45))).toBeLessThan(1e-9);
+    // The long way round: middle point on the other side gives a 270° arc.
+    const big = arcThroughPoints(at(0), at(200), at(90))!;
+    expect(big.sweep).toBeCloseTo((3 * Math.PI) / 2, 9);
+    expect(arcPoints(big, 12).every((q) => Math.abs(q.distanceTo(c) - 10) < 1e-9)).toBe(true);
+    // Upright, in a vertical plane.
+    const up = arcThroughPoints(p(0, 0, 0), p(0, 5, 5), p(0, 10, 0))!;
+    expect(up.center.distanceTo(p(0, 5, 0))).toBeLessThan(1e-9);
+    expect(up.sweep).toBeCloseTo(Math.PI, 9);
+  });
+
+  it('rejects collinear points', () => {
+    expect(arcThroughPoints(p(0, 0), p(5, 0), p(10, 0))).toBeNull();
+    expect(arcThroughPoints(p(0, 0), p(0, 0), p(10, 0))).toBeNull();
+  });
+
+  it('places the centre for a typed radius on the requested side', () => {
+    const c1 = centerForRadius(p(0, 0), p(10, 0), 13, Vec3.Z, p(5, 100))!;
+    expect(c1.distanceTo(p(5, 12))).toBeLessThan(1e-9);
+    const c2 = centerForRadius(p(0, 0), p(10, 0), 13, Vec3.Z, p(5, -100))!;
+    expect(c2.distanceTo(p(5, -12))).toBeLessThan(1e-9);
+    expect(centerForRadius(p(0, 0), p(10, 0), 4, Vec3.Z, p(0, 0))).toBeNull();
+  });
+
+  it('a pie (arc plus both radii) closes into one sector face', () => {
+    const mesh = new Mesh();
+    const arc = arcAround(p(0, 0), p(10, 0), Vec3.Z, Math.PI / 3);
+    const pts = arcPoints(arc, 8);
+    drawCurve(mesh, pts, false, { kind: 'arc', center: arc.center, normal: arc.axis, radius: arc.radius });
+    expect(mesh.faces.size).toBe(0);
+    drawSegments(mesh, [[p(0, 0), arc.start], [arc.end, p(0, 0)]]);
+    expect(mesh.faces.size).toBe(1);
+    expect(mesh.validate()).toEqual([]);
+    const face = [...mesh.faces.values()][0]!;
+    expect(face.outer).toHaveLength(10);
+  });
+});
+
+describe('tangent arcs', () => {
+  it('the tangent bulge makes an arc that leaves the start along the edge', () => {
+    const a = new Vec3(10, 0, 0);
+    for (const [b, t] of [
+      [new Vec3(20, 10, 0), new Vec3(1, 0, 0)],
+      [new Vec3(10, 20, 0), new Vec3(1, 0, 0)], // half circle
+      [new Vec3(5, 8, 0), new Vec3(1, 0, 0)], // more than half
+      [new Vec3(20, -6, 0), new Vec3(0.6, 0.8, 0)],
+    ] as const) {
+      const bulge = tangentBulge(a, b, t, Vec3.Z)!;
+      const arc = arcFromBulge(a, b, bulge, Vec3.Z)!;
+      const pts = arcPoints(arc, 400);
+      const heading = pts[1]!.sub(pts[0]!).normalize();
+      expect(heading.dot(t)).toBeGreaterThan(0.9999);
+      expect(pts[pts.length - 1]!.distanceTo(b)).toBeLessThan(1e-9);
+    }
+    expect(tangentBulge(a, new Vec3(20, 0, 0), new Vec3(1, 0, 0), Vec3.Z)).toBeNull(); // straight on
+    expect(tangentBulge(a, new Vec3(20, 5, 0), new Vec3(0, 0, 1), Vec3.Z)).toBeNull(); // out of plane
   });
 });
