@@ -140,6 +140,42 @@ export class Overlay {
     g.restore();
   }
 
+  /**
+   * The orbit pivot: a ring with crosshair ticks and a centre dot, haloed in white so
+   * it reads on any background. `faint` draws the smaller "pivot is set" reminder.
+   */
+  pivot(p: XYZ, alpha: number, faint = false): void {
+    const s = this.project(p);
+    if (!s) return;
+    const g = this.g;
+    const r = faint ? 5 : 9;
+    const tick = faint ? 3 : 6;
+    g.save();
+    g.globalAlpha = alpha;
+    g.lineCap = 'round';
+    const shape = () => {
+      g.beginPath();
+      g.arc(s.x, s.y, r, 0, Math.PI * 2);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        g.moveTo(s.x + dx * (r - 2), s.y + dy * (r - 2));
+        g.lineTo(s.x + dx * (r + tick), s.y + dy * (r + tick));
+      }
+    };
+    shape();
+    g.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    g.lineWidth = 4.5;
+    g.stroke();
+    shape();
+    g.strokeStyle = '#e8590c';
+    g.lineWidth = 2;
+    g.stroke();
+    g.beginPath();
+    g.arc(s.x, s.y, faint ? 1.8 : 2.6, 0, Math.PI * 2);
+    g.fillStyle = '#e8590c';
+    g.fill();
+    g.restore();
+  }
+
   /** A SketchUp-style tooltip near a screen position. */
   tooltip(x: number, y: number, text: string): void {
     const g = this.g;

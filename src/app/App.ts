@@ -35,6 +35,9 @@ import { Toolbar, type ToolbarItem } from '../ui/Toolbar';
 import type { LengthFormat } from '../units/length';
 import { CameraController, type StandardView } from '../viewport/CameraController';
 import { InputRouter } from '../viewport/InputRouter';
+import { Navigator } from '../viewport/Navigator';
+import { ORBIT_AROUND_LABELS, type OrbitAround } from '../viewport/pivot';
+import { ViewCube } from '../viewport/ViewCube';
 import { ModelRenderer } from '../viewport/ModelRenderer';
 import { Overlay } from '../viewport/Overlay';
 import { PrintOverlay } from '../viewport/PrintOverlay';
@@ -81,6 +84,22 @@ export class App {
       guides.update();
     });
     this.selection.onChange(() => renderer.setHighlight('selection', this.selection.faces, this.selection.edges, this.selection.instances));
+
+    // Camera navigation: pivot rules, pivot marker, "find your model" hint, view cube.
+    const nav = new Navigator(this.viewport, () => this.selectionBox());
+    this.viewport.navigator = nav;
+    nav.onHint = (text) => this.statusBar.setTransientHint(text);
+    nav.onMessage = (text) => this.statusBar.setHint(text);
+    nav.onFind = () => this.zoomExtents();
+    this.selection.onChange(() => nav.clearPivot());
+    this.viewport.beforeRender.push(() => this.camera.setModelBounds(this.modelBox()));
+    const cube = new ViewCube(
+      this.viewport.container,
+      () => this.camera.quaternion,
+      (view) => this.setView(view),
+      (dx, dy, phase) => nav.cubeOrbit(dx, dy, phase),
+    );
+    this.viewport.widgets.push(cube);
     // Written out (not a helper call) so production builds drop the agent code entirely.
     if (import.meta.env.DEV || import.meta.env.VITE_AGENT_BRIDGE === '1') this.agent = new AgentAccess(this.agentHost(), byId('statusbar'), (text) => this.statusBar.setHint(text));
     const overlay = new Overlay(byId('viewport'), this.camera);
@@ -91,6 +110,10 @@ export class App {
       for (const [a, b, color] of this.inspector.marks) overlay.line(a, b, { color, width: 3 });
       for (const [a, b, color] of this.print.marks) overlay.line(a, b, { color, width: 3 });
       this.tools.draw(overlay);
+      const now = performance.now();
+      nav.draw(overlay, now);
+      nav.updateLostHint(now);
+      cube.draw();
     });
 
     const ctx: ToolContext = {
@@ -188,6 +211,9 @@ export class App {
       H: () => this.tools.activate('pan'),
       Z: () => this.tools.activate('zoom'),
       'Shift+Z': () => this.zoomExtents(),
+      // SketchUp's F is Offset, so Frame Selection is Shift+F.
+      'Shift+F': () => this.zoomSelection(),
+      Home: () => this.resetView(),
       'Ctrl+Z': () => this.undo(),
       'Ctrl+Y': () => this.redo(),
       'Ctrl+Shift+Z': () => this.redo(),
@@ -299,34 +325,57 @@ export class App {
   }
 
   zoomExtents(animate = true): void {
-    // Measure the model itself (the rendered copy may be a frame behind), groups included.
-    const pts: THREE.Vector3[] = [];
-    this.model.traverse((mesh, t) => {
-      for (const v of mesh.vertices.values()) {
-        const p = t.apply(v.pos);
-        pts.push(new THREE.Vector3(p.x, p.y, p.z));
-      }
-    });
-    if (pts.length === 0) {
-      this.camera.zoomExtents(this.viewport.extentsSphere(), animate);
-      return;
-    }
-    const box = new THREE.Box3().setFromPoints(pts);
-    this.camera.zoomExtents(box.getBoundingSphere(new THREE.Sphere()), animate);
+    this.viewport.navigator.clearPivot();
+    const box = this.modelBox();
+    this.camera.zoomExtents(box ? box.getBoundingSphere(new THREE.Sphere()) : this.viewport.extentsSphere(), animate);
   }
 
-  /** Zooms to the selection (falls back to the extents when nothing is selected). */
-  zoomSelection(animate = true): void {
-    const pts: THREE.Vector3[] = [];
-    const add = (p: { x: number; y: number; z: number }) => pts.push(new THREE.Vector3(p.x, p.y, p.z));
+  /** Home: the iso view, framing the whole model. */
+  resetView(animate = true): void {
+    this.viewport.navigator.clearPivot();
+    const box = this.modelBox();
+    this.camera.zoomExtents(box ? box.getBoundingSphere(new THREE.Sphere()) : this.viewport.extentsSphere(), animate, 'iso');
+  }
+
+  private modelBoxCache: { version: number; box: THREE.Box3 | null } | null = null;
+
+  /**
+   * Bounds of all geometry, groups included, measured on the model itself (the rendered
+   * copy may be a frame behind). Cached per model version; null for an empty model.
+   */
+  modelBox(): THREE.Box3 | null {
+    const version = this.model.version;
+    if (this.modelBoxCache?.version === version) return this.modelBoxCache.box;
+    const box = new THREE.Box3();
+    const p = new THREE.Vector3();
+    this.model.traverse((mesh, t) => {
+      for (const v of mesh.vertices.values()) {
+        const w = t.apply(v.pos);
+        box.expandByPoint(p.set(w.x, w.y, w.z));
+      }
+    });
+    this.modelBoxCache = { version, box: box.isEmpty() ? null : box };
+    return this.modelBoxCache.box;
+  }
+
+  /** Bounds of the selection, or null when nothing is selected. */
+  selectionBox(): THREE.Box3 | null {
+    const box = new THREE.Box3();
+    const add = (p: { x: number; y: number; z: number }) => box.expandByPoint(new THREE.Vector3(p.x, p.y, p.z));
     for (const f of this.selection.faces) f.vertices.forEach((v) => add(v.pos));
     for (const e of this.selection.edges) [e.v0, e.v1].forEach((v) => add(v.pos));
     for (const i of this.selection.instances) {
       const b = instanceBounds(this.model, i);
       if (b) [b.min, b.max].forEach(add);
     }
-    if (pts.length === 0) return this.zoomExtents(animate);
-    this.camera.zoomExtents(new THREE.Box3().setFromPoints(pts).getBoundingSphere(new THREE.Sphere()), animate);
+    return box.isEmpty() ? null : box;
+  }
+
+  /** Zooms to the selection (falls back to the extents when nothing is selected). */
+  zoomSelection(animate = true): void {
+    const box = this.selectionBox();
+    if (!box) return this.zoomExtents(animate);
+    this.camera.zoomExtents(box.getBoundingSphere(new THREE.Sphere()), animate);
   }
 
   /** What agent tools see of the app: the model, selection and view (see src/agent). */
@@ -372,8 +421,10 @@ export class App {
     };
   }
 
+  /** A standard view, turned around the selection (or the model) so it stays in sight. */
   setView(view: StandardView): void {
-    this.camera.setStandardView(view);
+    const box = this.selectionBox() ?? this.modelBox();
+    this.camera.setStandardView(view, true, box?.getBoundingSphere(new THREE.Sphere()));
   }
 
   eraseSelection(): void {
@@ -439,6 +490,21 @@ export class App {
       },
       { separator: true },
       { label: 'Zoom Extents', shortcut: 'Shift+Z', run: () => this.zoomExtents() },
+      { label: 'Zoom Selection', shortcut: 'Shift+F', run: () => this.zoomSelection() },
+      { label: 'Reset View (Iso, Whole Model)', shortcut: 'Home', run: () => this.resetView() },
+      { separator: true },
+      ...(['auto', 'selection', 'cursor', 'model'] as OrbitAround[]).map(
+        (rule): MenuItem => ({
+          label: `Orbit Around: ${ORBIT_AROUND_LABELS[rule]}`,
+          run: () => this.viewport.navigator.setOrbitAround(rule),
+          checked: () => this.viewport.navigator.settings.orbitAround === rule,
+        }),
+      ),
+      {
+        label: 'Show Pivot Marker',
+        run: () => this.viewport.navigator.setShowPivot(!this.viewport.navigator.settings.showPivot),
+        checked: () => this.viewport.navigator.settings.showPivot,
+      },
     ]);
     const editMenu = new Menu(
       'Edit',
@@ -559,6 +625,7 @@ export class App {
       { type: 'tool', id: 'pan' },
       { type: 'tool', id: 'zoom' },
       { type: 'command', label: 'Zoom Extents', title: 'Zoom Extents (Shift+Z)', run: () => this.zoomExtents() },
+      { type: 'command', label: 'Zoom Selection', title: 'Zoom Selection (Shift+F): frame what is selected', run: () => this.zoomSelection() },
       { type: 'separator' },
       { type: 'menu', menu: cameraMenu },
     ];

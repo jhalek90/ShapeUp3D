@@ -20,6 +20,8 @@ export class StatusBar {
   private readonly units = byId<HTMLSelectElement>('units-select');
   /** Value last set by the tool, restored if typing is abandoned. */
   private toolValue = '';
+  private baseHint = '';
+  private transient: string | null = null;
 
   constructor(unit: LengthUnit) {
     for (const u of LENGTH_UNITS) this.units.add(new Option(UNIT_LABELS[u], u));
@@ -50,7 +52,14 @@ export class StatusBar {
   }
 
   setHint(text: string): void {
-    this.hint.textContent = text;
+    this.baseHint = text;
+    if (this.transient === null) this.hint.textContent = text;
+  }
+
+  /** Shows `text` over the current hint (e.g. while orbiting); null puts the hint back. */
+  setTransientHint(text: string | null): void {
+    this.transient = text;
+    this.hint.textContent = text ?? this.baseHint;
   }
 
   setMeasurement(label: string, value = ''): void {
