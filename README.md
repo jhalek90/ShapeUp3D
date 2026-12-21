@@ -29,12 +29,18 @@ Agent log lists its calls. Run `npm install` once after pulling. Details: [docs/
 
 ## Controls (so far)
 
-- Middle-drag: orbit around the point under the cursor
+- Middle-drag: orbit. An orange marker shows the pivot and the status bar names it. With
+  Camera → Orbit Around: Auto (default) it's the selection's centre, else the part under the
+  cursor, else the model centre (never empty space or far ground)
 - Shift + middle-drag: pan
-- Scroll: zoom toward the cursor
-- Double-click the wheel: center the view on that point
-- `O` Orbit, `H` Pan, `Z` Zoom, `Shift+Z` Zoom Extents, `Space` Select
-- Camera menu: standard views, perspective / parallel projection
+- Scroll: zoom toward the part under the cursor (over empty space: toward the model)
+- Alt + middle-click: set the pivot there. Double-click the wheel: set it and center the view on it
+- `O` Orbit, `H` Pan, `Z` Zoom, `Shift+Z` Zoom Extents, `Shift+F` Zoom Selection,
+  `Home` iso view of the whole model, `Space` Select
+- View cube (top right): click a face for that view, drag it to orbit
+- Zooming out and panning stop before the model leaves the view. If it's lost anyway, a hint
+  offers Shift+Z. Details: [docs/camera.md](docs/camera.md)
+- Camera menu: standard views, perspective / parallel projection, Orbit Around, Show Pivot Marker
 - `L` Line: click points; type a length (e.g. `25`, `3'6"`, `1.5m`) + Enter for exact lines.
   Arrow keys lock an axis (→ red, ← green, ↑ blue); hold Shift to lock the current inference.
   Hover an edge, then draw: a magenta line means *Parallel to Edge* / *Perpendicular to Edge*; `↓` locks it.
