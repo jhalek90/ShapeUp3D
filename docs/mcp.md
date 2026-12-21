@@ -213,7 +213,7 @@ group; ids inside it are its own. Ids stay stable within a session, through undo
 | `edit_context` | edit | enter a group, exit, back to top |
 | `draw_rectangle`, `draw_circle`, `draw_line`, `draw_arc` | edit | the core drawing ops with typed coordinates (planes xy/xz/yz or a face) |
 | `push_pull` | edit | a face by a distance along its normal |
-| `move`, `rotate`, `scale`, `mirror`, `flip` | edit | targets by id, or the selection; move/rotate/mirror can copy |
+| `move`, `rotate`, `scale`, `mirror`, `flip` | edit | targets by id, or the selection; move/rotate/mirror can copy; `move` takes `vector`, or `from` + `to` points (world mm) to align a feature of the targets onto another point |
 | `make_group`, `explode` | edit | groups and components |
 | `boolean` | edit | union, subtract, intersect, trim, split, outer_shell on watertight groups |
 | `fillet` | edit | fillet or chamfer edges, a face's edges, or a whole group |

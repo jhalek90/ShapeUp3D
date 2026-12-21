@@ -117,7 +117,7 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 | Key | Tool | Key | Tool |
 |---|---|---|---|
 | Space | Select | P | Push/Pull |
-| L | Line | M | Move |
+| L | Line | M | Move (click from, click to) |
 | R | Rectangle | Q | Rotate |
 | C | Circle | S | Scale |
 | A | Arc | F | Offset |
@@ -194,7 +194,9 @@ Measurements box wired to the parser. Deploy instructions.
 - **Push/Pull** (`core/pushpull.ts`, tested with signed-volume checks): extrude free
   faces, stretch boxes, pockets, bosses, notches, faces with holes; Ctrl keeps the
   original face; typed distance; re-type right after to change it; double-click repeats.
-- **Move/Copy** (Ctrl tap toggles copy), arrays `x5` / `/5`; **Rotate** with
+- **Move/Copy** (Ctrl tap toggles copy), arrays `x5` / `/5`; from/to alignment: click 1 snaps the from point on
+  the part, click 2 the to point, move = to − from exactly; the moving geometry is left out of snapping
+  (`InferenceEngine.exclude` with a `SnapExclusion`, not while copying); typed `25`, `10,20,5`, `[x,y,z]`; **Rotate** with
   protractor on face/axis plane, 15° snapping, typed angle, radial arrays.
 - Live previews while dragging (`Model.beginPreview/showPreview/endPreview`).
 - Moved geometry stretches neighbours, welds onto vertices it lands on, and
