@@ -189,6 +189,11 @@ export class Viewport {
     return { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
   }
 
+  /** Draws a frame now (e.g. to capture the canvas right after). */
+  renderNow(): void {
+    this.render(performance.now());
+  }
+
   private render(time: number): void {
     for (const fn of this.beforeRender) fn();
     this.camera.update(time);

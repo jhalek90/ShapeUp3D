@@ -19,6 +19,14 @@ npm run build      # typecheck + production build into dist/
 
 Background dev server (Windows): `Start-Process cmd -ArgumentList '/c','npm run dev -- --host 127.0.0.1 > dev-server.log 2>&1' -WindowStyle Hidden`; stop it with `Stop-Process -Id (Get-NetTCPConnection -LocalPort 5173 -State Listen).OwningProcess` (`dev-server.log` is gitignored).
 
+## Agent access (MCP)
+
+Coding agents working in this repo (Claude Code reads `.mcp.json`) can see the model you have open in the
+dev server: the model, your selection, screenshots and printability. In Read + edit mode they can also
+draw, push/pull, run booleans and so on, each as an undo step. Switch it on in the **Agent** menu
+(Off / Read only / Read + edit; default Off). The status bar shows when an agent is connected, and the
+Agent log lists its calls. Run `npm install` once after pulling. Details: [docs/mcp.md](docs/mcp.md).
+
 ## Controls (so far)
 
 - Middle-drag: orbit around the point under the cursor
