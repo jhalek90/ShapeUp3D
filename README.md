@@ -135,6 +135,9 @@ For a hosted copy of the app, users run the bridge on their own machine instead:
 - `T` Tape Measure: measure; from an edge leaves a parallel guide, from a point a guide point; Ctrl = measure only.
 - Protractor (toolbar): click a center and a baseline, then click or type an angle for an angled guide line.
 - Groups: select, `Ctrl+G` (group) or `G` (component). Double-click to edit inside, `Esc` or click outside to close. Edit → Explode.
+- Theme: the sun / moon button at the right end of the toolbar (or `Shift+D`, or Window → Theme) cycles
+  Dark → Light → Auto. Auto follows your system's light/dark setting. The choice is remembered. Screenshots
+  taken by an agent always use the light view, whatever the theme.
 - Window → Outliner: the tree of groups and components beside the view (⇄ docks it left or right). Click a row
   to select (Ctrl add, Shift range), double-click to edit inside, `F2` to rename (a component's definition, so
   every copy follows), the eye to hide, the padlock to lock (no moving, erasing, painting or editing), and drag a

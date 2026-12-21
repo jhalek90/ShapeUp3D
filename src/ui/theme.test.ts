@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error -- Node built-in; the app's tsconfig has no Node types (and Vitest stubs CSS imports).
+import { readFileSync } from 'node:fs';
 import { DARK_VIEW, LIGHT_VIEW, view, withLightView, setViewPalette, type ViewPalette } from '../viewport/viewTheme';
 import {
   DEFAULT_THEME,
@@ -141,7 +142,7 @@ function themeVars(css: string, selector: string): Record<string, string> {
   return vars;
 }
 
-const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+const css: string = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 const THEMES = {
   light: themeVars(css, ":root[data-theme='light']"),
   dark: themeVars(css, ":root[data-theme='dark']"),
