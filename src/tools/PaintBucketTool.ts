@@ -47,8 +47,8 @@ const HINT =
 export class PaintBucketTool implements Tool {
   readonly id = 'paint';
   readonly name = 'Paint Bucket';
-  // B (SketchUp's Paint Bucket) is Subtract here; X was free.
-  readonly shortcut = 'X';
+  // B (SketchUp's Paint Bucket) is Subtract here; X would start typing a measurement ("3x").
+  readonly shortcut = 'Shift+B';
 
   private ctx!: ToolContext;
   private lastInstancePaint: { id: number; time: number } | null = null;
@@ -101,7 +101,8 @@ export class PaintBucketTool implements Tool {
   }
 
   pointerDown(e: ToolPointerEvent): void {
-    if (e.button !== 0) return;
+    // The second press of a double-click is handled by doubleClick (go inside).
+    if (e.button !== 0 || e.clicks > 1) return;
     if (e.altKey || this.settings.eyedropper) {
       this.sample(e);
       return;

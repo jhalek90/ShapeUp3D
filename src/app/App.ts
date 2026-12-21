@@ -199,8 +199,9 @@ export class App {
       S: () => this.tools.activate('scale'),
       // SketchUp has no Mirror tool; Shift+M ("mirror move") was free.
       'Shift+M': () => this.tools.activate('mirror'),
-      // SketchUp's Paint Bucket is B, which is Subtract here; X was free.
-      X: () => this.tools.activate('paint'),
+      // SketchUp's Paint Bucket is B, which is Subtract here. Plain X can't be used:
+      // it starts typing in the Measurements box ("3x" copy arrays).
+      'Shift+B': () => this.tools.activate('paint'),
       // Flip Along (SketchUp's context menu): Alt+X/Y/Z on world axes, Alt+Shift on the group's own.
       'Alt+X': () => this.flipSelection('x', 'world'),
       'Alt+Y': () => this.flipSelection('y', 'world'),
@@ -582,7 +583,7 @@ export class App {
       [
         { label: 'Follow Me', shortcut: 'W', run: () => this.tools.activate('followme') },
         { label: 'Mirror', shortcut: 'Shift+M', run: () => this.tools.activate('mirror') },
-        { label: 'Colours (Paint Bucket)', shortcut: 'X', run: () => this.tools.activate('paint') },
+        { label: 'Colours (Paint Bucket)', shortcut: 'Shift+B', run: () => this.tools.activate('paint') },
         { label: 'Paint Selection', run: () => this.paintSelection() },
         { label: 'Fillet (round edges)', shortcut: 'K', run: () => this.tools.activate('fillet') },
         { label: 'Chamfer (bevel edges)', shortcut: 'Shift+K', run: () => this.tools.activate('chamfer') },
