@@ -1,3 +1,4 @@
+import { LockedError } from '../core/Model';
 import type { Overlay } from '../viewport/Overlay';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
 
@@ -44,23 +45,23 @@ export class ToolManager {
   }
 
   pointerDown(e: ToolPointerEvent): void {
-    this._active?.pointerDown?.(e);
+    this.guard(() => this._active?.pointerDown?.(e));
   }
 
   pointerMove(e: ToolPointerEvent): void {
-    this._active?.pointerMove?.(e);
+    this.guard(() => this._active?.pointerMove?.(e));
   }
 
   pointerUp(e: ToolPointerEvent): void {
-    this._active?.pointerUp?.(e);
+    this.guard(() => this._active?.pointerUp?.(e));
   }
 
   doubleClick(e: ToolPointerEvent): void {
-    this._active?.doubleClick?.(e);
+    this.guard(() => this._active?.doubleClick?.(e));
   }
 
   keyDown(e: KeyboardEvent): boolean {
-    return this._active?.keyDown?.(e) ?? false;
+    return this.guard(() => this._active?.keyDown?.(e) ?? false) ?? true;
   }
 
   keyUp(e: KeyboardEvent): boolean {
@@ -71,8 +72,23 @@ export class ToolManager {
   enterMeasurement(text: string): boolean {
     const tool = this._active;
     if (!tool?.enterMeasurement) return false;
-    tool.enterMeasurement(text);
+    this.guard(() => tool.enterMeasurement!(text));
     return true;
+  }
+
+  /**
+   * Runs tool input; an operation refused because it would change a locked
+   * group/component (the model is already restored) resets the tool and says why.
+   */
+  private guard<T>(fn: () => T): T | undefined {
+    try {
+      return fn();
+    } catch (err) {
+      if (!(err instanceof LockedError)) throw err;
+      this._active?.cancel?.();
+      this.ctx.setStatus(err.message);
+      return undefined;
+    }
   }
 
   cancel(): void {

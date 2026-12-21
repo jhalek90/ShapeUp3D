@@ -5,7 +5,7 @@ import { Mesh } from '../core/Mesh';
 import { Model } from '../core/Model';
 import { drawPolyline } from '../core/ops';
 import { pushPull } from '../core/pushpull';
-import { parseDocument, serializeDocument } from './document';
+import { FILE_VERSION, parseDocument, serializeDocument } from './document';
 
 function box(m: Mesh, x = 0) {
   drawPolyline(m, [new Vec3(x, 0, 0), new Vec3(x + 10, 0, 0), new Vec3(x + 10, 10, 0), new Vec3(x, 10, 0)], true);
@@ -69,7 +69,7 @@ describe('document format', () => {
   });
 
   it('rejects files from a newer version', () => {
-    const text = serializeDocument(new Model().toDocumentJSON(), mm).replace('"version":3', '"version":99');
+    const text = serializeDocument(new Model().toDocumentJSON(), mm).replace(`"version":${FILE_VERSION}`, '"version":99');
     expect(() => parseDocument(text)).toThrow(/newer version/);
   });
 

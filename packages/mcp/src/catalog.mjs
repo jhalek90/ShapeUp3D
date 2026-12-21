@@ -112,6 +112,13 @@ export const TOOLS = [
     inputSchema: obj(),
   },
   {
+    name: 'list_outliner',
+    access: 'read',
+    description:
+      'The Outliner: the tree of groups and components, hidden ones included. Each node has `path` (instance ids from the top level down: use it with rename, make_unique and set_visibility), id, label, kind, definition id, definition_name (shared by every copy of a component), instance_name, instance_count (copies of the definition in the model), hidden, locked, material, open (being edited) and children.',
+    inputSchema: obj(),
+  },
+  {
     name: 'select',
     access: 'edit',
     description: "Changes the user's selection (not an undo step): ids in the current edit context, 'all', 'none', or add/remove.",
@@ -226,6 +233,41 @@ export const TOOLS = [
     access: 'edit',
     description: 'Explodes groups/components back into loose geometry.',
     inputSchema: obj({ groups: ids('Group/component instance') }, ['groups']),
+  },
+  {
+    name: 'rename',
+    access: 'edit',
+    description:
+      'Renames a group/component given by path (from list_outliner) or group_id (current edit context). target "definition" (default) renames the definition, so every copy of a component shows the new name; "instance" names only this copy ("" clears it). Allowed on locked items. One undo step.',
+    inputSchema: obj(
+      {
+        path: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 64, description: 'Instance ids from the top level down (from list_outliner).' },
+        group_id: { type: 'integer' },
+        name: { type: 'string', maxLength: 120 },
+        target: { type: 'string', enum: ['definition', 'instance'] },
+      },
+      ['name'],
+    ),
+  },
+  {
+    name: 'make_unique',
+    access: 'edit',
+    description:
+      'Make Unique: gives one copy of a component (path or group_id) its own copy of the definition, so editing it no longer changes the other copies. Returns the new definition id and name ("Name #2"); a definition used once is left alone. One undo step.',
+    inputSchema: obj({ path: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 64, description: 'Instance ids from the top level down (from list_outliner).' }, group_id: { type: 'integer' } }),
+  },
+  {
+    name: 'set_visibility',
+    access: 'edit',
+    description:
+      'Shows/hides and locks/unlocks groups/components (path, paths, or group_id). Hidden ones are not drawn, snapped to, selected or exported; locked ones cannot be moved, erased, painted, exploded or opened, and edits that would change them are refused. Hiding or locking the open group closes it first. One undo step.',
+    inputSchema: obj({
+      path: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 64, description: 'Instance ids from the top level down (from list_outliner).' },
+      paths: { type: 'array', items: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 64, description: 'Instance ids from the top level down (from list_outliner).' }, minItems: 1, maxItems: 500 },
+      group_id: { type: 'integer' },
+      visible: { type: 'boolean' },
+      locked: { type: 'boolean' },
+    }),
   },
   {
     name: 'boolean',

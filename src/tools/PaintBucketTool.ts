@@ -134,7 +134,7 @@ export class PaintBucketTool implements Tool {
     const last = this.lastInstancePaint;
     if (last && last.id === target.instance.id && performance.now() - last.time < 800 && this.ctx.model.undoName === 'Paint') this.ctx.model.undo();
     this.lastInstancePaint = null;
-    this.ctx.model.enter(target.instance.id);
+    if (!this.ctx.model.enter(target.instance.id)) return;
     this.ctx.setStatus(`Painting inside ${this.ctx.model.activeDefinition?.name ?? 'the group'}. Esc closes it.`);
   }
 

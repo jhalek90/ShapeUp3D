@@ -1,4 +1,5 @@
-import { Mesh, type MeshJSON } from '../core/Mesh';
+import { Mesh, type InstanceAttrs, type MeshJSON } from '../core/Mesh';
+import { MAX_NAME_LENGTH } from '../core/outliner';
 import { isKnownMaterial } from '../core/materials';
 import { isModelJSON, type ModelJSON } from '../core/Model';
 import { LENGTH_UNITS, type LengthFormat } from '../units/length';
@@ -10,8 +11,11 @@ export const FILE_FORMAT = 'shapeup3d';
 /**
  * 1: geometry only. 2: groups and components (definitions + instances).
  * 3: colours (a material id as an optional last element of face and instance rows).
+ * 4: instance names and hidden/locked flags (an optional attributes object after the
+ *    instance's material, which is then null when unpainted). Files without any of
+ *    these are still written as 4; 1–3 open unchanged.
  */
-export const FILE_VERSION = 3;
+export const FILE_VERSION = 4;
 
 export interface CameraState {
   position: [number, number, number];
@@ -56,14 +60,30 @@ export function parseDocument(text: string): DocumentJSON {
   // Colours the palette doesn't know (e.g. from a newer palette) fall back to the default.
   let unknown = 0;
   for (const mesh of [m.root, ...m.definitions.map((d) => d.mesh)]) {
-    for (const row of [...(mesh?.faces ?? []), ...(mesh?.instances ?? [])] as unknown[][]) {
-      const last = row[row.length - 1];
-      if ((row.length === 5 && Array.isArray(row[1])) || (row.length === 4 && !Array.isArray(row[1]))) {
-        if (typeof last !== 'string' || !isKnownMaterial(last)) {
-          row.pop();
-          unknown++;
-        }
+    for (const row of (mesh?.faces ?? []) as unknown[][]) {
+      if (row.length === 5 && !(typeof row[4] === 'string' && isKnownMaterial(row[4]))) {
+        row.pop();
+        unknown++;
       }
+    }
+    for (const row of (mesh?.instances ?? []) as unknown[][]) {
+      if (row.length >= 4 && row[3] !== null && !(typeof row[3] === 'string' && isKnownMaterial(row[3]))) {
+        row[3] = null;
+        unknown++;
+      }
+      // Instance attributes (format 4): keep only well-formed ones.
+      if (row.length >= 5) {
+        const a = row[4] as Record<string, unknown> | null;
+        const attrs: InstanceAttrs = {};
+        if (a && typeof a === 'object') {
+          if (typeof a.name === 'string' && a.name.trim()) attrs.name = a.name.trim().slice(0, MAX_NAME_LENGTH);
+          if (a.hidden === true) attrs.hidden = true;
+          if (a.locked === true) attrs.locked = true;
+        }
+        row.length = 4;
+        if (Object.keys(attrs).length) row.push(attrs);
+      }
+      if (row.length === 4 && row[3] === null) row.pop();
     }
   }
   const warnings = unknown ? [`${unknown} colour${unknown === 1 ? '' : 's'} in this file ${unknown === 1 ? 'is' : 'are'} unknown and show${unknown === 1 ? 's' : ''} as the default.`] : [];

@@ -283,7 +283,7 @@ describe('colours in files', () => {
       paintFaces([top(model.definitions.get(inst.definition)!.mesh)], 'red');
     });
     const doc = parseDocument(serializeDocument(model.toDocumentJSON(), mm));
-    expect(doc.version).toBe(3);
+    expect(doc.version).toBeGreaterThanOrEqual(3);
     expect(doc.warnings).toEqual([]);
     const loaded = new Model();
     loaded.replace(doc.model);

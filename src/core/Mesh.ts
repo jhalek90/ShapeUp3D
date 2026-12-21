@@ -46,6 +46,38 @@ export interface Instance {
    * without their own material show it. Unset = none.
    */
   material?: string;
+  /** The instance's own name (shown in the Outliner next to a component's definition name). */
+  name?: string;
+  /** Hidden instances (and everything in them) aren't drawn, snapped to, picked or exported. */
+  hidden?: boolean;
+  /** Locked instances can't be moved, erased, painted or opened (see Model.transact). */
+  locked?: boolean;
+}
+
+/** Instance properties saved after the material in a file row (format 4). */
+export interface InstanceAttrs {
+  name?: string;
+  hidden?: boolean;
+  locked?: boolean;
+}
+
+/** The name/hidden/locked flags of an instance, or null when none is set. */
+export function instanceAttrs(i: Instance): InstanceAttrs | null {
+  const a: InstanceAttrs = {};
+  if (i.name) a.name = i.name;
+  if (i.hidden) a.hidden = true;
+  if (i.locked) a.locked = true;
+  return Object.keys(a).length ? a : null;
+}
+
+/** Copies colour, name and the hidden/locked flags of one instance onto another. */
+export function copyInstanceProps(from: Instance, to: Instance, opts: { flags?: boolean } = {}): void {
+  if (from.material) to.material = from.material;
+  if (from.name) to.name = from.name;
+  if (opts.flags !== false) {
+    if (from.hidden) to.hidden = true;
+    if (from.locked) to.locked = true;
+  }
 }
 
 /** Curves whose extrusions read as smooth surfaces (polygons stay faceted). */
@@ -143,8 +175,11 @@ export interface MeshJSON {
   curves?: [number, CurveKind, number[] | null, number[] | null, number | null][];
   /** [id, point, direction or null (a guide point)] */
   guides?: [number, number[], number[] | null][];
-  /** [id, definition id, transform (12 numbers), material id (only when painted)] */
-  instances?: ([number, number, number[]] | [number, number, number[], string])[];
+  /**
+   * [id, definition id, transform (12 numbers), material id (only when painted, else null when
+   * attributes follow), attributes (name / hidden / locked, only when set; format 4)]
+   */
+  instances?: ([number, number, number[]] | [number, number, number[], string] | [number, number, number[], string | null, InstanceAttrs])[];
 }
 
 /** Copies an edge's display flags and curve onto another edge. */
@@ -568,9 +603,11 @@ export class Mesh {
       ]),
       // Only curves still in use; curves are dropped once their last edge goes.
       guides: [...this.guides.values()].map((g) => [g.id, g.point.toArray(), g.kind === 'line' ? g.dir.toArray() : null]),
-      instances: [...this.instances.values()].map((i) =>
-        i.material ? [i.id, i.definition, i.transform.toArray(), i.material] : [i.id, i.definition, i.transform.toArray()],
-      ),
+      instances: [...this.instances.values()].map((i) => {
+        const attrs = instanceAttrs(i);
+        if (attrs) return [i.id, i.definition, i.transform.toArray(), i.material ?? null, attrs];
+        return i.material ? [i.id, i.definition, i.transform.toArray(), i.material] : [i.id, i.definition, i.transform.toArray()];
+      }),
       curves: [...this.curves]
         .filter(([id]) => usedCurves.has(id))
         .map(([id, c]) => [id, c.kind, c.center?.toArray() ?? null, c.normal?.toArray() ?? null, c.radius ?? null]),
@@ -594,9 +631,12 @@ export class Mesh {
     this.curves.clear();
     this.guides.clear();
     this.instances.clear();
-    for (const [id, definition, m, material] of json.instances ?? []) {
+    for (const [id, definition, m, material, attrs] of json.instances ?? []) {
       const inst: Instance = { id, definition, transform: new Transform(m) };
       if (material) inst.material = material;
+      if (attrs?.name) inst.name = attrs.name;
+      if (attrs?.hidden) inst.hidden = true;
+      if (attrs?.locked) inst.locked = true;
       this.instances.set(id, inst);
     }
     for (const [id, p, d] of json.guides ?? []) {

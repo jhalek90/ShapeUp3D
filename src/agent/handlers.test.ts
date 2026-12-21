@@ -398,3 +398,56 @@ describe('agent errors and access', () => {
     for (const [name, h] of Object.entries(HANDLERS)) expect(['read', 'edit'], name).toContain(h.access);
   });
 });
+
+describe('agent outliner tools', () => {
+  it('list_outliner, rename, make_unique and set_visibility with paths, as undo steps', async () => {
+    const { ok, call, model, setMode } = setup();
+    await box(ok);
+    await ok('select', { mode: 'all' });
+    const comp = await ok('make_group', { kind: 'component', name: 'Peg' });
+    const id = comp.group_id as number;
+    const copy = await ok('move', { targets: { groups: [id] }, vector: [30, 0, 0], copy: true });
+    const copyId = copy.created.groups[0] as number;
+    const outer = await ok('make_group', { targets: { groups: [copyId] }, kind: 'group', name: 'Holder' });
+
+    const list = await ok('list_outliner');
+    expect(list.count).toBe(3);
+    const holder = list.tree.find((n: Data) => n.definition_name === 'Holder');
+    const inner = holder.children[0];
+    expect(inner).toMatchObject({ kind: 'component', definition_name: 'Peg', instance_count: 2, path: [outer.group_id, inner.id], hidden: false, locked: false });
+
+    // Rename the definition through the nested path: both copies show it.
+    const r = await ok('rename', { path: inner.path, name: 'Dowel' });
+    expect(r.undo_name).toBe('Agent: rename');
+    expect((await ok('list_outliner')).tree.find((n: Data) => n.id === id).definition_name).toBe('Dowel');
+    await ok('rename', { group_id: id, name: 'Left', target: 'instance' });
+    expect(model.mesh.instances.get(id)!.name).toBe('Left');
+
+    // Make Unique on the nested copy.
+    const u = await ok('make_unique', { path: inner.path });
+    expect(u.definition_name).toBe('Dowel #2');
+    expect(model.instanceCount(u.definition)).toBe(1);
+    expect((await ok('make_unique', { path: inner.path })).message).toMatch(/Already unique/);
+    expect((await call('make_unique', { group_id: outer.group_id })).error).toMatch(/groups are always unique/);
+
+    // Hide and lock; a locked group refuses edits with a plain message.
+    await ok('set_visibility', { paths: [[id], inner.path], visible: false });
+    expect(model.mesh.instances.get(id)!.hidden).toBe(true);
+    await ok('set_visibility', { group_id: id, visible: true, locked: true });
+    const moved = await call('move', { targets: { groups: [id] }, vector: [0, 5, 0] });
+    expect(moved.ok).toBe(false);
+    expect(moved.error).toMatch(/locked.*set_visibility/);
+    expect((await call('edit_context', { action: 'enter', group_id: id })).error).toMatch(/locked/);
+    expect((await call('rename', { path: [999], name: 'x' })).error).toMatch(/no group\/component at path/);
+
+    // Undo walks back the visibility step.
+    await ok('undo');
+    expect(model.mesh.instances.get(id)!.locked).toBeUndefined();
+    expect(model.mesh.instances.get(id)!.hidden).toBe(true);
+
+    // Read only: list works, the edits are refused.
+    setMode('read');
+    expect((await call('list_outliner')).ok).toBe(true);
+    for (const tool of ['rename', 'make_unique', 'set_visibility']) expect((await call(tool, { group_id: id, name: 'x', visible: true })).ok).toBe(false);
+  });
+});
