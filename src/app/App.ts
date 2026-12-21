@@ -631,6 +631,8 @@ export class App {
         { separator: true },
         { label: 'Import STL…', run: () => void this.stl.importStl() },
         { label: 'Export STL…', shortcut: 'Ctrl+E', run: () => void this.stl.exportStl() },
+        { label: 'Import 3MF…', run: () => void this.stl.import3mf() },
+        { label: 'Export 3MF…', run: () => void this.stl.export3mf() },
       ],
       'left',
     );
