@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "mcp": "node mcp/server.mjs"
+    "mcp": "node mcp/server.mjs",
+    "build:mcp": "vite build --config packages/mcp/vite.config.mjs",
+    "pack:mcp": "npm run build:mcp && cd packages/mcp && npm pack --ignore-scripts"
   },
   "dependencies": {
     "earcut": "^3.2.4",
