@@ -1,0 +1,290 @@
+// The tools ShapeUp3d offers to agents: names, descriptions and JSON input schemas.
+// The MCP server lists these; the app (src/agent/handlers.ts) implements one handler
+// per name and a test checks the two stay in step. `access` says which Agent access
+// mode allows the tool: 'read' tools work in Read only and Read + edit, 'edit' tools
+// only in Read + edit. All lengths are millimetres, angles degrees.
+
+const point = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: '[x, y, z] in mm' };
+const ids = (what) => ({ type: 'array', items: { type: 'integer' }, maxItems: 5000, description: `${what} ids` });
+const targets = {
+  type: 'object',
+  description:
+    'What to act on, by id in the current edit context (see get_status). Omit to use the current selection.',
+  properties: { faces: ids('Face'), edges: ids('Edge'), groups: ids('Group/component instance') },
+  additionalProperties: false,
+};
+const plane = {
+  description:
+    "Drawing plane: 'xy' (ground-parallel, at the point's z), 'xz' or 'yz' (through the given point), or { face: id } to draw on a face.",
+  anyOf: [
+    { type: 'string', enum: ['xy', 'xz', 'yz'] },
+    { type: 'object', properties: { face: { type: 'integer' } }, required: ['face'], additionalProperties: false },
+  ],
+};
+const obj = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+
+/** @type {{ name: string; access: 'read' | 'edit'; description: string; inputSchema: object }[]} */
+export const TOOLS = [
+  // ---- Read ---------------------------------------------------------------------------
+  {
+    name: 'get_status',
+    access: 'read',
+    description:
+      'App state: app version, whether the app is connected, the Agent access mode, file name, unsaved flag, display units, the active edit context (path of open groups), undo/redo names, and the active tool. Call this first.',
+    inputSchema: obj(),
+  },
+  {
+    name: 'get_model_summary',
+    access: 'read',
+    description:
+      'Overview of the model: vertex/edge/face counts (top level and in total), the tree of groups/components (instance id, name, kind, definition id, transform, world bounds, watertight yes/no, volume in mm³), loose top-level geometry, and guides.',
+    inputSchema: obj({ max_nodes: { type: 'integer', minimum: 1, maximum: 500, description: 'Most tree nodes to return (default 200).' } }),
+  },
+  {
+    name: 'get_selection',
+    access: 'read',
+    description:
+      'What the user has selected: faces (id, area mm², normal, centroid, vertex count), edges (id, length, endpoints), groups/components (id, name, kind, bounds), with counts and the combined bounds.',
+    inputSchema: obj({ max_items: { type: 'integer', minimum: 1, maximum: 2000, description: 'Most entities per kind (default 200).' } }),
+  },
+  {
+    name: 'get_geometry',
+    access: 'read',
+    description:
+      "Mesh data, paged: vertices (id, [x,y,z] in world mm) and faces (id, normal, loops as vertex-id lists: first loop outer, others holes) of the current edit context, or of one group/component (group_id). 'truncated' with 'next_offset' means call again for more.",
+    inputSchema: obj({
+      group_id: { type: 'integer', description: 'A group/component instance in the current edit context; omit for the context itself.' },
+      offset: { type: 'integer', minimum: 0, description: 'First face index (default 0).' },
+      limit: { type: 'integer', minimum: 1, maximum: 2000, description: 'Most faces to return (default 500).' },
+      loose_edges: { type: 'boolean', description: 'Also list edges that belong to no face (default true).' },
+    }),
+  },
+  {
+    name: 'measure',
+    access: 'read',
+    description:
+      'Distance and angle between two things: each is { point: [x,y,z] }, { vertex: id }, { edge: id } or { face: id }. With no arguments, measures between the two selected entities. Returns the shortest distance (mm), the angle between edges/face normals (degrees) where it applies, and the closest points.',
+    inputSchema: obj({
+      a: { type: 'object', description: '{ point } | { vertex } | { edge } | { face }' },
+      b: { type: 'object', description: '{ point } | { vertex } | { edge } | { face }' },
+    }),
+  },
+  {
+    name: 'screenshot',
+    access: 'read',
+    description:
+      "PNG picture of the viewport as the user sees it, or from a standard view (view: iso/top/bottom/front/back/left/right) zoomed to the extents or the selection. The user's camera is put back afterwards. Max 1280 px wide.",
+    inputSchema: obj({
+      view: { type: 'string', enum: ['current', 'iso', 'top', 'bottom', 'front', 'back', 'left', 'right'], description: 'Default current.' },
+      zoom: { type: 'string', enum: ['none', 'extents', 'selection'], description: "Default 'extents' when a view is given, else 'none'." },
+      width: { type: 'integer', minimum: 64, maximum: 1280, description: 'Image width in px (default 1024).' },
+    }),
+  },
+  {
+    name: 'get_printability',
+    access: 'read',
+    description:
+      'Print report: for each part (loose geometry, each group/component) watertight yes/no, open/tangled/reversed edge counts and volume; overall bounds. Optional checks: wall (thinnest wall under wall_threshold mm) and overhang (support area and the best of 6 print orientations).',
+    inputSchema: obj({
+      checks: { type: 'array', items: { type: 'string', enum: ['wall', 'overhang'] }, description: 'Extra (slower) checks to run.' },
+      wall_threshold: { type: 'number', minimum: 0.1, maximum: 50, description: 'Wall check threshold in mm (default 1.2).' },
+      overhang_angle: { type: 'number', minimum: 1, maximum: 89, description: 'Overhang angle from vertical in degrees (default 45).' },
+    }),
+  },
+  {
+    name: 'export_stl',
+    access: 'read',
+    description:
+      "STL export report for the whole model or the selection: triangle count, bounds, volume, watertight parts. With save: true the binary STL is written to the repo's out/ folder (file name sanitised; never anywhere else).",
+    inputSchema: obj({
+      selection_only: { type: 'boolean', description: 'Only the selected groups/faces (default false).' },
+      save: { type: 'boolean', description: 'Write out/<file_name>.stl (default false).' },
+      file_name: { type: 'string', maxLength: 64, description: 'Base name, letters/digits/-/_ only (default "model").' },
+    }),
+  },
+
+  // ---- Edit (each is one undo step named "Agent: <tool>") --------------------------------
+  {
+    name: 'select',
+    access: 'edit',
+    description: "Changes the user's selection (not an undo step): ids in the current edit context, 'all', 'none', or add/remove.",
+    inputSchema: obj({
+      mode: { type: 'string', enum: ['set', 'add', 'remove', 'all', 'none'], description: 'Default set.' },
+      faces: ids('Face'),
+      edges: ids('Edge'),
+      groups: ids('Group/component instance'),
+    }),
+  },
+  {
+    name: 'edit_context',
+    access: 'edit',
+    description:
+      'Opens a group/component for editing (enter: instance id in the current context) or closes it (exit, or top to close all). Ids of faces/edges are per context, so check get_status after changing it.',
+    inputSchema: obj({ action: { type: 'string', enum: ['enter', 'exit', 'top'] }, group_id: { type: 'integer' } }, ['action']),
+  },
+  {
+    name: 'draw_rectangle',
+    access: 'edit',
+    description:
+      "Draws a rectangle (a face if it closes a loop) from corner, width along the plane's first axis (x for xy/xz, y for yz; a face's longest edge direction) and height along the second.",
+    inputSchema: obj(
+      { corner: point, width: { type: 'number' }, height: { type: 'number' }, plane },
+      ['corner', 'width', 'height'],
+    ),
+  },
+  {
+    name: 'draw_circle',
+    access: 'edit',
+    description: 'Draws a circle (or a regular polygon with polygon: true) of radius around center, facing normal (an axis x/y/z, a vector, or { face: id }).',
+    inputSchema: obj(
+      {
+        center: point,
+        radius: { type: 'number', exclusiveMinimum: 0 },
+        normal: { description: "'x' | 'y' | 'z' | [x,y,z] | { face: id } (default z)" },
+        segments: { type: 'integer', minimum: 3, maximum: 360, description: 'Default 24 (polygon: 6).' },
+        polygon: { type: 'boolean' },
+      },
+      ['center', 'radius'],
+    ),
+  },
+  {
+    name: 'draw_line',
+    access: 'edit',
+    description: 'Draws connected line segments through points (closed: back to the first). Closed coplanar loops become faces, as in the Line tool.',
+    inputSchema: obj({ points: { type: 'array', items: point, minItems: 2, maxItems: 1000 }, closed: { type: 'boolean' } }, ['points']),
+  },
+  {
+    name: 'draw_arc',
+    access: 'edit',
+    description: 'Draws an arc through three points (start, mid, end), or around center from start by angle degrees about normal (counter-clockwise).',
+    inputSchema: obj({
+      start: point,
+      mid: point,
+      end: point,
+      center: point,
+      angle: { type: 'number', description: 'Degrees, with center.' },
+      normal: { description: "'x' | 'y' | 'z' | [x,y,z] (default z), with center." },
+      segments: { type: 'integer', minimum: 2, maximum: 360, description: 'Default 12.' },
+    }),
+  },
+  {
+    name: 'push_pull',
+    access: 'edit',
+    description: 'Push/Pull a face by distance mm along its normal (positive = outward). keep_base leaves the original face (Ctrl in the tool).',
+    inputSchema: obj({ face: { type: 'integer' }, distance: { type: 'number' }, keep_base: { type: 'boolean' } }, ['face', 'distance']),
+  },
+  {
+    name: 'move',
+    access: 'edit',
+    description: 'Moves (or copies, copy: true) targets by vector mm. Loose geometry stretches connected faces, like the Move tool.',
+    inputSchema: obj({ targets, vector: point, copy: { type: 'boolean' } }, ['vector']),
+  },
+  {
+    name: 'rotate',
+    access: 'edit',
+    description: 'Rotates (or copies) targets by angle degrees about the axis through center (right-hand rule).',
+    inputSchema: obj(
+      { targets, center: point, axis: { description: "'x' | 'y' | 'z' | [x,y,z]" }, angle: { type: 'number' }, copy: { type: 'boolean' } },
+      ['center', 'axis', 'angle'],
+    ),
+  },
+  {
+    name: 'scale',
+    access: 'edit',
+    description: 'Scales targets about anchor by factor (number, uniform) or [sx, sy, sz]. Negative factors mirror.',
+    inputSchema: obj({ targets, anchor: point, factor: { description: 'number or [sx, sy, sz]' } }, ['anchor', 'factor']),
+  },
+  {
+    name: 'mirror',
+    access: 'edit',
+    description:
+      'Mirrors targets in the plane through point with normal (an axis x/y/z or a vector). copy: true keeps the originals; a mirrored half joins its original where they meet.',
+    inputSchema: obj({ targets, point, normal: { description: "'x' | 'y' | 'z' | [x,y,z]" }, copy: { type: 'boolean' } }, ['point', 'normal']),
+  },
+  {
+    name: 'flip',
+    access: 'edit',
+    description: "Flip Along: mirrors targets in place along an axis through their centre (frame 'own' uses a group's own axes).",
+    inputSchema: obj({ targets, axis: { type: 'string', enum: ['x', 'y', 'z'] }, frame: { type: 'string', enum: ['world', 'own'] } }, ['axis']),
+  },
+  {
+    name: 'make_group',
+    access: 'edit',
+    description: 'Makes a group (or component) from targets; returns the new instance id.',
+    inputSchema: obj({ targets, kind: { type: 'string', enum: ['group', 'component'] }, name: { type: 'string', maxLength: 80 } }),
+  },
+  {
+    name: 'explode',
+    access: 'edit',
+    description: 'Explodes groups/components back into loose geometry.',
+    inputSchema: obj({ groups: ids('Group/component instance') }, ['groups']),
+  },
+  {
+    name: 'boolean',
+    access: 'edit',
+    description:
+      'Solid tools on watertight groups: union, subtract (the first group minus the others), intersect, trim (the first cuts the second), split, outer_shell. Returns the new group ids and volume.',
+    inputSchema: obj(
+      {
+        op: { type: 'string', enum: ['union', 'subtract', 'intersect', 'trim', 'split', 'outer_shell'] },
+        groups: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 64 },
+        keep_originals: { type: 'boolean' },
+      },
+      ['op', 'groups'],
+    ),
+  },
+  {
+    name: 'fillet',
+    access: 'edit',
+    description:
+      'Rounds (kind fillet) or bevels (kind chamfer) edges of a solid by size mm: edge ids, the edges of faces, or every sharp edge of a group (group).',
+    inputSchema: obj(
+      {
+        kind: { type: 'string', enum: ['fillet', 'chamfer'] },
+        size: { type: 'number', exclusiveMinimum: 0 },
+        segments: { type: 'integer', minimum: 1, maximum: 64, description: 'Fillet arc segments (default 8).' },
+        edges: ids('Edge'),
+        faces: ids('Face'),
+        group: { type: 'integer' },
+      },
+      ['size'],
+    ),
+  },
+  {
+    name: 'follow_me',
+    access: 'edit',
+    description:
+      "Follow Me: sweeps a profile face along path edges, around a face's outline, or revolves it about an axis ({ point, dir, angle (default 360), segments (default 24) }). mode auto/add/cut.",
+    inputSchema: obj(
+      {
+        profile_face: { type: 'integer' },
+        path_edges: ids('Edge'),
+        path_face: { type: 'integer' },
+        axis: obj({ point, dir: point, angle: { type: 'number' }, segments: { type: 'integer', minimum: 3, maximum: 360 } }, ['point', 'dir']),
+        mode: { type: 'string', enum: ['auto', 'add', 'cut'] },
+      },
+      ['profile_face'],
+    ),
+  },
+  {
+    name: 'erase',
+    access: 'edit',
+    description: 'Erases faces, edges (and the faces they bound) and groups.',
+    inputSchema: obj({ targets }),
+  },
+  {
+    name: 'set_view',
+    access: 'edit',
+    description: "Changes the user's camera: a standard view, projection, and/or zoom to extents or the selection.",
+    inputSchema: obj({
+      view: { type: 'string', enum: ['iso', 'top', 'bottom', 'front', 'back', 'left', 'right'] },
+      projection: { type: 'string', enum: ['perspective', 'parallel'] },
+      zoom: { type: 'string', enum: ['none', 'extents', 'selection'] },
+    }),
+  },
+  { name: 'undo', access: 'edit', description: 'Undoes the last operation (the user\'s or an agent\'s).', inputSchema: obj() },
+  { name: 'redo', access: 'edit', description: 'Redoes the last undone operation.', inputSchema: obj() },
+];
+
+export const TOOL_NAMES = TOOLS.map((t) => t.name);
+export const EDIT_TOOLS = new Set(TOOLS.filter((t) => t.access === 'edit').map((t) => t.name));

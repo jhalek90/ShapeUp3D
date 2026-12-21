@@ -341,3 +341,85 @@ body {
 .print-table tr.best td {
   font-weight: 600;
 }
+
+/* Agent access indicator (status bar) and the Agent log panel. */
+#agent-indicator {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#agent-indicator.waiting {
+  border-color: #c9a227;
+  color: #8a6d00;
+}
+
+#agent-indicator.connected {
+  border-color: #1f8a4c;
+  background: #e3f5ea;
+  color: #11653a;
+}
+
+#agent-indicator.connected.edit {
+  border-color: #c2410c;
+  background: #fdeee4;
+  color: #9a3412;
+}
+
+#agent-indicator.busy {
+  box-shadow: 0 0 0 2px #7dd3a0;
+}
+
+#agent-log {
+  position: fixed;
+  right: 12px;
+  bottom: 40px;
+  z-index: 20;
+  width: min(520px, calc(100vw - 24px));
+  max-height: 50vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+  font-size: 12px;
+}
+
+#agent-log header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+#agent-log header strong {
+  flex: 1;
+}
+
+#agent-log ol {
+  margin: 0;
+  padding: 4px 8px;
+  overflow: auto;
+  list-style: none;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+#agent-log li {
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#agent-log li.error {
+  color: #b91c1c;
+}

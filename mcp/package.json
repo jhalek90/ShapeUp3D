@@ -1,0 +1,16 @@
+{
+  "name": "shapeup3d-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server that lets coding agents see and edit the running ShapeUp3d app through a loopback WebSocket bridge.",
+  "license": "MIT",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "ws": "8.23.4"
+  }
+}

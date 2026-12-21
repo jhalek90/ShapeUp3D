@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Vec3 } from '../core/math';
 import { Model } from '../core/Model';
-import { explode, makeGroup } from '../core/groups';
+import { explode, instanceBounds, makeGroup } from '../core/groups';
 import { flipAlong, type MirrorAxis } from '../core/mirror';
 import { eraseEdges, eraseFaces } from '../core/ops';
 import { ForeignCache, type ForeignGeometry } from '../core/scene';
@@ -45,6 +45,10 @@ import { PrintController } from './PrintController';
 import { SolidController } from './SolidController';
 import { StlController } from './StlController';
 import { Selection } from './Selection';
+import { AgentAccess, agentAccessAvailable } from '../agent/AgentAccess';
+import type { AgentHost, StandardViewName, ZoomMode } from '../agent/handlers';
+
+const APP_VERSION = '0.0.1';
 
 /** Characters that start typing into the Measurements box. */
 const MEASUREMENT_START = /^[0-9.,;'"\-+/x*]$/;
@@ -63,6 +67,8 @@ export class App {
   readonly solids: SolidController;
   readonly inspector: InspectorController;
   readonly print: PrintController;
+  /** Agent access (MCP bridge); null in production builds unless enabled at build time. */
+  readonly agent: AgentAccess | null = null;
 
   constructor() {
     this.viewport = new Viewport(byId('viewport'), this.camera);
@@ -75,6 +81,7 @@ export class App {
       guides.update();
     });
     this.selection.onChange(() => renderer.setHighlight('selection', this.selection.faces, this.selection.edges, this.selection.instances));
+    if (agentAccessAvailable()) this.agent = new AgentAccess(this.agentHost(), byId('statusbar'), (text) => this.statusBar.setHint(text));
     const overlay = new Overlay(byId('viewport'), this.camera);
     this.viewport.afterRender.push(() => {
       overlay.begin();
@@ -290,7 +297,7 @@ export class App {
     this.inspector.intersect(mode);
   }
 
-  zoomExtents(): void {
+  zoomExtents(animate = true): void {
     // Measure the model itself (the rendered copy may be a frame behind), groups included.
     const pts: THREE.Vector3[] = [];
     this.model.traverse((mesh, t) => {
@@ -300,11 +307,68 @@ export class App {
       }
     });
     if (pts.length === 0) {
-      this.camera.zoomExtents(this.viewport.extentsSphere());
+      this.camera.zoomExtents(this.viewport.extentsSphere(), animate);
       return;
     }
     const box = new THREE.Box3().setFromPoints(pts);
-    this.camera.zoomExtents(box.getBoundingSphere(new THREE.Sphere()));
+    this.camera.zoomExtents(box.getBoundingSphere(new THREE.Sphere()), animate);
+  }
+
+  /** Zooms to the selection (falls back to the extents when nothing is selected). */
+  zoomSelection(animate = true): void {
+    const pts: THREE.Vector3[] = [];
+    const add = (p: { x: number; y: number; z: number }) => pts.push(new THREE.Vector3(p.x, p.y, p.z));
+    for (const f of this.selection.faces) f.vertices.forEach((v) => add(v.pos));
+    for (const e of this.selection.edges) [e.v0, e.v1].forEach((v) => add(v.pos));
+    for (const i of this.selection.instances) {
+      const b = instanceBounds(this.model, i);
+      if (b) [b.min, b.max].forEach(add);
+    }
+    if (pts.length === 0) return this.zoomExtents(animate);
+    this.camera.zoomExtents(new THREE.Box3().setFromPoints(pts).getBoundingSphere(new THREE.Sphere()), animate);
+  }
+
+  /** What agent tools see of the app: the model, selection and view (see src/agent). */
+  private agentHost(): AgentHost {
+    const zoom = (z: ZoomMode) => (z === 'extents' ? this.zoomExtents(false) : z === 'selection' ? this.zoomSelection(false) : undefined);
+    return {
+      model: this.model,
+      selection: this.selection,
+      version: APP_VERSION,
+      info: () => ({ fileName: this.document.fileName, dirty: this.document.isDirty, units: this.format.unit, tool: this.tools.active?.name ?? null }),
+      cancelTool: () => this.tools.cancel(),
+      view: {
+        screenshot: async ({ view, zoom: z, width }) => {
+          const cam = this.camera;
+          const saved = { position: cam.position.clone(), target: cam.target.clone() };
+          const moved = view !== 'current' || z !== 'none';
+          try {
+            if (view !== 'current') cam.setStandardView(view as StandardViewName, false);
+            zoom(z);
+            this.viewport.renderNow();
+            // Copy right after rendering, in the same task, while the drawing buffer is valid.
+            const src = this.viewport.canvas;
+            const scale = Math.min(1, width / src.width);
+            const out = document.createElement('canvas');
+            out.width = Math.max(1, Math.round(src.width * scale));
+            out.height = Math.max(1, Math.round(src.height * scale));
+            out.getContext('2d')!.drawImage(src, 0, 0, out.width, out.height);
+            const url = out.toDataURL('image/png');
+            return { base64: url.slice(url.indexOf(',') + 1), width: out.width, height: out.height };
+          } finally {
+            if (moved) {
+              cam.lookAt(saved.position, saved.target);
+              this.viewport.renderNow();
+            }
+          }
+        },
+        setView: ({ view, projection, zoom: z }) => {
+          if (projection) this.camera.setProjection(projection);
+          if (view) this.camera.setStandardView(view, false);
+          zoom(z);
+        },
+      },
+    };
   }
 
   setView(view: StandardView): void {
@@ -463,6 +527,7 @@ export class App {
       { type: 'menu', menu: editMenu },
       { type: 'menu', menu: toolsMenu },
       { type: 'menu', menu: printMenu },
+      ...(this.agent ? [{ type: 'menu' as const, menu: new Menu('Agent', this.agent.menuItems(), 'left') }] : []),
       { type: 'separator' },
       { type: 'tool', id: 'select' },
       { type: 'tool', id: 'eraser' },
