@@ -361,6 +361,8 @@ describe('typed thread options', () => {
     });
     expect(parseThreadInput('M8 full rh 1ro 48s', 'mm')).toEqual({ size: { nominal: 8, pitch: 1.25 }, length: null, hand: 'right', runout: 1, segments: 48 });
     expect(parseThreadInput('auto', 'mm')).toEqual({ size: null });
+    expect(parseThreadInput('8', 'mm')).toEqual({ size: { nominal: 8, pitch: 1.25 } });
+    expect(parseThreadInput('7', 'mm')).toMatch(/pitch/);
     expect(parseThreadInput('M7', 'mm')).toMatch(/pitch/);
     expect(parseThreadInput('banana', 'mm')).toMatch(/isn't understood/);
   });

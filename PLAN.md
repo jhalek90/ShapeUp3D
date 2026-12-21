@@ -538,7 +538,7 @@ Measurements box wired to the parser. Deploy instructions.
   external thread): hover + click, or select + Enter. The axis, diameter, depth and which ends are open
   are recognised from the faceted wall (smooth patch of faces bending < 35°, normals square to one axis,
   Kåsa circle fit, all the way round, band fully covered). The size defaults to the preset matching the
-  hole/boss; typed options: `M10x1.25`, `0.15c` (clearance), `12L` / `full` (length), `0.5ch` (lead-in
+  hole/boss; typed options: `8` (M8 coarse), `10x1.25`, `0.15c` (clearance), `12L` / `full` (length), `0.5ch` (lead-in
   chamfer), `1ro` (runout), `lh` / `rh`, `48s` (segments per turn). One undo step `Thread M10x1.5`.
 - Profile (ISO 68-1 basic, 60°): internal major D, minor D1 = D − 1.0825·P (crest flat P/4, root flat
   P/8); external major d, minor d3 = d − 1.2269·P (crest flat P/8, root radius H/6 in 8 segments).

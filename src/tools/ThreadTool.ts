@@ -42,8 +42,8 @@ export const threadSettings: ThreadSettings = {
 };
 
 /**
- * Reads what was typed in the Measurements box, e.g. "M10x1.25, 0.15c, 12L, 0.5ch, lh":
- * a size (M10, M10x1.25, 7x1, auto), clearance (…c), length (…L or full), lead-in
+ * Reads what was typed in the Measurements box, e.g. "10x1.25, 0.15c, 12L, 0.5ch, lh":
+ * a size (10 = M10 coarse, 10x1.25, M10x1.25, auto), clearance (…c), length (…L or full), lead-in
  * chamfer (…ch), runout (…ro), segments per turn (…s), hand (lh/rh). Returns the
  * changed settings, or an error message.
  */
@@ -80,9 +80,14 @@ export function parseThreadInput(text: string, unit: LengthUnit): Partial<Thread
       if (typeof d === 'string') return d;
       if (d === 0) return 'The length must be more than zero.';
       out.length = d;
+    } else if (/^\d*\.?\d+$/.test(lower)) {
+      // A bare number is a size with its coarse pitch (typing starts with a digit: "M" would pick Move).
+      const s = parseThreadSize(`M${lower}`);
+      if (typeof s === 'string' || s === null) return s ?? `"${part}" isn't a thread size.`;
+      out.size = s;
     } else {
       const s = parseThreadSize(part);
-      if (s === null) return `"${part}" isn't understood. Type a size (M10, M10x1.25), clearance (0.2c), length (12L), chamfer (0.5ch), runout (1ro) or lh/rh.`;
+      if (s === null) return `"${part}" isn't understood. Type a size (10, 10x1.25), clearance (0.2c), length (12L), chamfer (0.5ch), runout (1ro) or lh/rh.`;
       if (typeof s === 'string') return s;
       out.size = s;
     }
@@ -103,7 +108,7 @@ interface Pick {
  * Thread (J): cuts an ISO metric thread into a round hole, or forms one on a round
  * boss/rod. Select the hole's wall (or its rim edge) and press Enter, or hover a wall
  * face / rim edge and click. Type a size and options in the Measurements box
- * (M10x1.25, 0.15c, 12L, 0.5ch, lh); Tools → Thread Options… has the same as a form.
+ * (8 = M8, 10x1.25, 0.15c, 12L, 0.5ch, lh); Tools → Thread Options… has the same as a form.
  * Typing right after applying redoes it with the new values.
  */
 export class ThreadTool implements Tool {
@@ -252,7 +257,7 @@ export class ThreadTool implements Tool {
     if (!pick) {
       this.ctx.highlight();
       this.ctx.setStatus(
-        'Hover the wall or rim edge of a round hole (or boss) and click to thread it, or select it first and press Enter. Type M10, M10x1.25, 0.2c (clearance), 12L, 0.5ch, lh. Tools → Thread Options… for all settings.',
+        'Hover the wall or rim edge of a round hole (or boss) and click to thread it, or select it first and press Enter. Type 8 (M8), 10x1.25, 0.2c (clearance), 12L, 0.5ch, lh. Tools → Thread Options… for all settings.',
       );
       this.showValue(null);
       return;
