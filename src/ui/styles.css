@@ -451,3 +451,62 @@ body {
 #agent-log li.error {
   color: #b91c1c;
 }
+
+/* Agent > Connect to local agent. */
+.agent-connect {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.agent-connect .dialog-input,
+.agent-connect select {
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+}
+
+#agent-code {
+  font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.agent-connect-status {
+  margin: 12px 0 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: #f3f4f6;
+  line-height: 1.4;
+}
+
+.agent-connect-status.ok {
+  background: #e3f5ea;
+  color: #11653a;
+}
+
+.agent-connect-status.bad {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.agent-connect-hint p {
+  margin: 6px 0;
+  line-height: 1.45;
+}
+
+.agent-connect-hint code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #f3f4f6;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  user-select: all;
+}
+
+.agent-connect-hint summary {
+  margin-top: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
