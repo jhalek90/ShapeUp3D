@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { closestLineParam, closestPointOnSegment, closestSegmentSegment, Plane, PlaneProjector, pointInPolygon2D, TOL, type Vec2, Vec3, type XYZ } from '../core/math';
 import { faceContainsPoint, type Edge, type Face, type Guide, type Mesh, type Vertex } from '../core/Mesh';
 import { curveTangents, endTangent } from '../core/curves';
-import type { ForeignGeometry, ForeignPart } from '../core/scene';
+import type { ForeignGeometry, ForeignPart, SnapExclusion } from '../core/scene';
 import type { CameraController } from '../viewport/CameraController';
 
 // Inference ("snapping"): turns a cursor position into a meaningful 3D point.
@@ -151,9 +151,34 @@ export class InferenceEngine {
    *   world coordinates — snapped to, but not edited (see core/scene.ts).
    */
   constructor(
-    private readonly sources: () => { active: Mesh; foreign?: ForeignGeometry },
+    private readonly rawSources: () => { active: Mesh; foreign?: ForeignGeometry },
     private readonly view: InferenceView,
   ) {}
+
+  private exclusion: SnapExclusion | null = null;
+  private filtered: { from: ForeignGeometry; to: ForeignGeometry } | null = null;
+
+  /**
+   * Ignores geometry until called with null: Move sets this to the selection it
+   * moves, so the moving part can't snap to itself.
+   */
+  exclude(ex: SnapExclusion | null): void {
+    this.exclusion = ex;
+    this.filtered = null;
+  }
+
+  /** What snapping sees: the sources minus any excluded geometry. */
+  private sources(): { active: Mesh; foreign?: ForeignGeometry } {
+    const s = this.rawSources();
+    const ex = this.exclusion;
+    if (!ex) return s;
+    let foreign = s.foreign;
+    if (foreign && ex.owners.size) {
+      if (this.filtered?.from !== foreign) this.filtered = { from: foreign, to: { parts: foreign.parts.filter((p) => p.owner === undefined || !ex.owners.has(p.owner)) } };
+      foreign = this.filtered.to;
+    }
+    return { active: ex.active, foreign };
+  }
 
   /** Meshes to snap to: the active one first. */
   private meshes(): Mesh[] {
@@ -198,7 +223,7 @@ export class InferenceEngine {
 
   /** True if a face/edge belongs to the mesh being edited (so tools may change it). */
   isActive(entity: Face | Edge): boolean {
-    const m = this.sources().active;
+    const m = this.rawSources().active;
     return 'outer' in entity ? m.faces.get(entity.id) === entity : m.edges.get(entity.id) === entity;
   }
 

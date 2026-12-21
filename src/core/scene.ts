@@ -90,23 +90,48 @@ function bounds(mesh: Mesh): { min: Vec3; max: Vec3 } {
   return { min, max };
 }
 
-function copyWorld(src: Mesh, t: Transform): Mesh {
+/**
+ * What snapping ignores while a selection is being moved, so it can't snap to itself
+ * (or to where it was): the active mesh without the moving vertices (and every edge,
+ * face and curve centre touching them), and the moving instances, whose world parts
+ * are skipped by owner.
+ */
+export interface SnapExclusion {
+  active: Mesh;
+  owners: ReadonlySet<number>;
+}
+
+/** Builds a SnapExclusion for loose `vertices` and `instances` (ids) of the active mesh. */
+export function snapExclusion(active: Mesh, vertices: Iterable<Vertex>, instances: Iterable<number>): SnapExclusion {
+  const moving = new Set(vertices);
+  return { active: moving.size ? copyWorld(active, null, (v) => !moving.has(v)) : active, owners: new Set(instances) };
+}
+
+/** Copies a mesh through `t` (null: unchanged), keeping only geometry whose vertices all pass `keep`. */
+function copyWorld(src: Mesh, t: Transform | null, keep?: (v: Vertex) => boolean): Mesh {
   const dst = new Mesh();
+  const at = (p: Vec3) => (t ? t.apply(p) : p);
+  const dirOf = (d: Vec3) => (t ? t.applyDir(d) : d);
   const copies = new Map<Vertex, Vertex>();
   const dup = (v: Vertex) => {
     let c = copies.get(v);
     if (!c) {
-      c = dst.addVertex(t.apply(v.pos));
+      c = dst.addVertex(at(v.pos));
       copies.set(v, c);
     }
     return c;
   };
   // Curves first, so world copies of edges keep their curve (centre/tangent inference on groups).
+  const kept = (e: { v0: Vertex; v1: Vertex }) => !keep || (keep(e.v0) && keep(e.v1));
+  // A curve with any edge left out moves with the selection: its centre isn't a snap target.
+  const dropped = new Set<number>();
+  if (keep) for (const e of src.edges.values()) if (e.curve && !kept(e)) dropped.add(e.curve);
   const curveIds = new Map<number, number>();
   for (const [id, c] of src.curves) {
-    if (c.center && c.normal) curveIds.set(id, dst.addCurve({ kind: c.kind, center: t.apply(c.center), normal: t.applyDir(c.normal).normalize(), radius: c.radius }));
+    if (c.center && c.normal && !dropped.has(id)) curveIds.set(id, dst.addCurve({ kind: c.kind, center: at(c.center), normal: dirOf(c.normal).normalize(), radius: c.radius }));
   }
   for (const e of src.edges.values()) {
+    if (!kept(e)) continue;
     const a = dup(e.v0);
     const b = dup(e.v1);
     if (a === b) continue;
@@ -116,15 +141,16 @@ function copyWorld(src: Mesh, t: Transform): Mesh {
     ne.curve = curveIds.get(e.curve) ?? 0;
   }
   for (const f of src.faces.values()) {
+    if (keep && (!f.outer.every(keep) || !f.holes.every((h) => h.every(keep)))) continue;
     try {
-      dst.addFace(f.outer.map(dup), f.holes.map((h) => h.map(dup)), t.applyDir(f.normal)).material = f.material;
+      dst.addFace(f.outer.map(dup), f.holes.map((h) => h.map(dup)), dirOf(f.normal)).material = f.material;
     } catch {
       // Degenerate after transforming (e.g. scaled flat): nothing to snap to.
     }
   }
   for (const g of src.guides.values()) {
-    if (g.kind === 'line') dst.addGuideLine(t.apply(g.point), t.applyDir(g.dir));
-    else dst.addGuidePoint(t.apply(g.point));
+    if (g.kind === 'line') dst.addGuideLine(at(g.point), dirOf(g.dir));
+    else dst.addGuidePoint(at(g.point));
   }
   for (const v of copies.values()) dst.pruneVertex(v);
   return dst;
