@@ -129,6 +129,7 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 | U / B / I | Union / Subtract / Intersect | W | Follow Me (no SketchUp default) |
 | Shift+M | Mirror (no SketchUp default) | Shift+A | Arc 3pt |
 | Alt+X / Y / Z | Flip Along red / green / blue | Alt+Shift+X / Y / Z | Flip Along the group's own axes |
+| K / Shift+K | Fillet / Chamfer (no SketchUp default) | J | Thread (no SketchUp default) |
 
 Mouse: middle-drag orbit, Shift+middle-drag pan, wheel zooms toward cursor,
 Alt+middle-click / double-click the wheel sets the pivot (see docs/camera.md).
@@ -310,7 +311,7 @@ Measurements box wired to the parser. Deploy instructions.
   solid, undo, open group, STL round trip, 300 random sweeps/revolves, 40 random bosses/pockets/grooves.
   Browser-checked: rectangle + Circle-tool path → ring (STL volume = analytic), Alt+click chamfer + undo.
 - Not yet: variable-section sweeps (scaling along the path), twist, sweeping several faces at once,
-  helix/threads, drag-along-the-path partial sweeps (SketchUp's drag mode; here the whole chain is used),
+  helix sweeps (threads have their own tool, see M10 Threads), drag-along-the-path partial sweeps (SketchUp's drag mode; here the whole chain is used),
   keeping curve ids on caps, profile edges that are split by other geometry while drawing (the profile
   is whatever face the drawing made). Loose path edges that end up lying on the result's faces stay
   loose lines there; they don't split those faces.
@@ -400,6 +401,7 @@ Measurements box wired to the parser. Deploy instructions.
 - 3MF and OBJ export.
 - Fillet/chamfer helpers ✅ (see below).
 - Print helpers ✅ (see below).
+- Threads ✅ (see below).
 
 #### Fillet and Chamfer ✅
 - **Fillet** (`K`) and **Chamfer** (`Shift+K`) (no SketchUp defaults; toolbar + Tools menu;
@@ -530,6 +532,43 @@ Measurements box wired to the parser. Deploy instructions.
   bridging-aware overhangs (short bridges flagged like any overhang), heat-map colours by thickness.
   The wall check measures straight through along the normal only (a thin fin seen edge-on reads as
   thick), and the drain hole only goes straight down (−Z).
+
+#### Threads ✅
+- **Thread** (`J`, no SketchUp default; toolbar + Tools menu, **Tools → Thread Options…** for a form;
+  `solids/thread.ts`, `tools/ThreadTool.ts`, agent tool `add_thread`). Real helical ISO metric threads:
+  presets M3–M24 coarse (ISO 261 pitches) plus M10 fine (1.25 / 1 / 0.75) and custom diameter × pitch;
+  right-hand default, left-hand option. Pick a round hole's wall or rim edge (or a round boss/rod for an
+  external thread): hover + click, or select + Enter. The axis, diameter, depth and which ends are open
+  are recognised from the faceted wall (smooth patch of faces bending < 35°, normals square to one axis,
+  Kåsa circle fit, all the way round, band fully covered). The size defaults to the preset matching the
+  hole/boss; typed options: `8` (M8 coarse), `10x1.25`, `0.15c` (clearance), `12L` / `full` (length), `0.5ch` (lead-in
+  chamfer), `1ro` (runout), `lh` / `rh`, `48s` (segments per turn). One undo step `Thread M10x1.5`.
+- Profile (ISO 68-1 basic, 60°): internal major D, minor D1 = D − 1.0825·P (crest flat P/4, root flat
+  P/8); external major d, minor d3 = d − 1.2269·P (crest flat P/8, root radius H/6 in 8 segments).
+  **Print clearance** (default 0.2 mm radial) moves the whole profile outward for internal threads and
+  inward for external ones, so a printed bolt and nut both made here fit (M10: hole 10.4 / 8.776, bolt
+  9.6 / 7.760).
+- Geometry: the threaded surface is a height field r(u), u = z − h·P·θ/2π, meshed on a helical grid
+  (32 columns per turn × one row per profile corner), faded to a plain cylinder a few pitches past both
+  ends and closed by cones to the axis, then trimmed flat by Manifold. Internal: the hole is filled over
+  the thread length (so a too-wide hole is re-bored) and the threaded cutter subtracted, plus a 45°
+  countersink for the lead-in; external: the boss is cut away over the length and the threaded rod
+  (chamfered at the tip) added. Thread ends: through ends run 1 pitch into air; an end inside the
+  material stops flat (or fades out over the runout). Kernel needle slivers where the flat ends cut the
+  grid are removed by splitting their neighbour (`withoutSlivers`) before `buildFromTriangles`. M10×1.5
+  over 20 mm: ~3.9k triangles, ~0.2 s in Node.
+- Refused with a reason: not a full round straight wall, start at a closed end (blind floor / shoulder),
+  length > depth, shorter than 2 pitches, wall under 0.8 mm around the internal thread (Manifold probe),
+  core under 1 mm, chamfers over half the length.
+- Tests (`solids/thread.test.ts`): ISO diameters and profile (flat widths, 60° flanks, root arc tangent),
+  presets and typed input, hole/boss recognition (through/blind/boss, rim edge end), M10 and M6 internal
+  and M10 external volume vs π·mean(r²)·L (N-gon corrected, < 0.5 %), STL round trip, printed bolt ∩ nut
+  = 0 with 0.2 clearance and > 0 for an oversize or left-hand bolt, left = mirror volume, partial length
+  with chamfer + runout (rest of the bore untouched), blind hole, refusals, undo/redo, `add_thread`
+  (result, args, access gating).
+- Not yet: cosmetic threads (a label only, no geometry), tapered (pipe) threads, inch/UNC presets,
+  multi-start threads, threads on holes inside closed groups without opening them, tolerance classes
+  (6H/6g) beyond the single clearance value.
 
 #### Agent access (MCP) ✅
 - `mcp/server.mjs` (stdio MCP, SDK pinned) + `mcp/bridge.mjs` (WebSocket on 127.0.0.1:5180; first

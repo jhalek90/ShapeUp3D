@@ -11,6 +11,8 @@ import { ArcTool } from '../tools/ArcTool';
 import { CircleTool } from '../tools/CircleTool';
 import { EraserTool } from '../tools/EraserTool';
 import { EdgeTreatmentTool } from '../tools/EdgeTreatmentTool';
+import { ThreadTool } from '../tools/ThreadTool';
+import { threadOptionsDialog } from './ThreadDialog';
 import { FollowMeTool } from '../tools/FollowMeTool';
 import { LineTool } from '../tools/LineTool';
 import { MirrorTool } from '../tools/MirrorTool';
@@ -145,6 +147,7 @@ export class App {
       new FollowMeTool(),
       new EdgeTreatmentTool('fillet'),
       new EdgeTreatmentTool('chamfer'),
+      new ThreadTool(),
       new OffsetFacesTool(),
       new MoveTool(),
       new RotateTool(),
@@ -181,6 +184,7 @@ export class App {
       // No SketchUp defaults for these either; K was free.
       K: () => this.tools.activate('fillet'),
       'Shift+K': () => this.tools.activate('chamfer'),
+      J: () => this.tools.activate('thread'),
       M: () => this.tools.activate('move'),
       Q: () => this.tools.activate('rotate'),
       S: () => this.tools.activate('scale'),
@@ -287,6 +291,15 @@ export class App {
     this.tools.cancel();
     const inst = this.model.transact(kind === 'group' ? 'Make Group' : 'Make Component', (m, model) => makeGroup(model, m, faces, edges, instances, kind));
     if (inst) this.selection.set([inst]);
+  }
+
+  /** Tools → Thread Options…: edit the settings, then (re)start the Thread tool with them. */
+  async threadOptions(): Promise<void> {
+    const ok = await threadOptionsDialog(this.format, (text) => this.statusBar.setHint(text));
+    if (!ok) return;
+    const tool = this.tools.get('thread') as ThreadTool | undefined;
+    if (this.tools.active?.id === 'thread') tool?.refresh();
+    else this.tools.activate('thread');
   }
 
   explodeSelection(): void {
@@ -544,6 +557,8 @@ export class App {
         { label: 'Mirror', shortcut: 'Shift+M', run: () => this.tools.activate('mirror') },
         { label: 'Fillet (round edges)', shortcut: 'K', run: () => this.tools.activate('fillet') },
         { label: 'Chamfer (bevel edges)', shortcut: 'Shift+K', run: () => this.tools.activate('chamfer') },
+        { label: 'Thread (ISO metric)', shortcut: 'J', run: () => this.tools.activate('thread') },
+        { label: 'Thread Options…', run: () => void this.threadOptions() },
         { separator: true },
         { label: 'Union', shortcut: 'U', run: () => this.tools.activate('union') },
         { label: 'Subtract', shortcut: 'B', run: () => this.tools.activate('subtract') },
@@ -611,6 +626,7 @@ export class App {
       { type: 'tool', id: 'followme' },
       { type: 'tool', id: 'fillet' },
       { type: 'tool', id: 'chamfer' },
+      { type: 'tool', id: 'thread' },
       { type: 'tool', id: 'offset' },
       { type: 'separator' },
       { type: 'tool', id: 'move' },

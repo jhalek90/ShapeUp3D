@@ -96,6 +96,7 @@ group; ids inside it are its own. Ids stay stable within a session, through undo
 | `boolean` | edit | union, subtract, intersect, trim, split, outer_shell on watertight groups |
 | `fillet` | edit | fillet or chamfer edges, a face's edges, or a whole group |
 | `follow_me` | edit | sweep a profile along edges, a face outline, or revolve about an axis |
+| `add_thread` | edit | ISO metric thread in a round hole (internal) or on a boss/rod (external): size `M10` / `M10x1.25`, hand, clearance (default 0.2), length, start, chamfer, runout |
 | `erase` | edit | faces, edges, groups |
 | `set_view` | edit | the user's camera: standard view, projection, zoom |
 | `undo`, `redo` | edit | the app's own history |
@@ -104,6 +105,12 @@ Edit results include `message`, `changed`, `undo_name`, `created` (new face/edge
 (id, normal, area), `removed` counts, `counts`, `valid` (plus `problems`), the context's `watertight` and
 `volume`, and `new_groups` with their solid status. Bad requests (unknown ids, bad coordinates, a boolean
 on a non-solid) come back as plain error text, and the model is unchanged.
+
+`add_thread` picks the wall from `faces` (any wall face), `edges` (a rim edge: the thread starts at that end),
+else the selection, else the only round hole/boss in the context. Its undo step is `Agent: Thread M10x1.5`,
+and it returns `thread` (label, kind, hand, clearance, finished `major`/`minor`, length, turns, triangles)
+and `volume_change`. Example: `{ "size": "M10", "clearance": 0.2, "chamfer": 0.75 }` threads a 10 mm
+through-hole as M10x1.5 internal with a lead-in countersink.
 
 **Gotcha:** faces drawn on the ground plane face **down** (as in SketchUp), so pulling one up is a
 negative `push_pull` distance. Check `new_faces[].normal`.
