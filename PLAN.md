@@ -130,6 +130,7 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 | Shift+M | Mirror (no SketchUp default) | Shift+A | Arc 3pt |
 | Alt+X / Y / Z | Flip Along red / green / blue | Alt+Shift+X / Y / Z | Flip Along the group's own axes |
 | K / Shift+K | Fillet / Chamfer (no SketchUp default) | J | Thread (no SketchUp default) |
+| Ctrl+C / Ctrl+X | Copy / Cut | Ctrl+V / Ctrl+Shift+V | Paste (on the cursor) / Paste in Place |
 
 Mouse: middle-drag orbit, Shift+middle-drag pan, wheel zooms toward cursor,
 Alt+middle-click / double-click the wheel sets the pivot (see docs/camera.md).
@@ -691,6 +692,33 @@ Measurements box wired to the parser. Deploy instructions.
   (instance ids from the top). Summary/selection report `instance_name`, `hidden`, `locked`.
 - Not yet: Outliner filter/search, keyboard navigation of the tree, multi-row drag, hide/lock of loose
   geometry (tags/layers), SketchUp's "Hide rest of model" while editing.
+
+#### Copy, Cut, Paste ✅
+- Edit → Cut (`Ctrl+X`), Copy (`Ctrl+C`), Paste (`Ctrl+V`), Paste in Place (`Ctrl+Shift+V`), Paste as Unique
+  (menu only). Core in `core/clipboard.ts`, browser side in `app/ClipboardController.ts`, placement in
+  `tools/PasteTool.ts`.
+- The payload: loose faces/edges in world coordinates (colours, soft/smooth/hidden flags, curves) plus the
+  top-level groups/components and every definition they use, in their own coordinates, with the colour of
+  each material id. Groups paste as deep copies; component copies share their definition when pasted into
+  the document they came from (a `documentId` on the Model, new on New/Open), unless Paste as Unique. Into
+  another document a component becomes a new definition there, and later pastes of the same one reuse it
+  (same name and geometry). Unknown material ids map to the nearest swatch by colour.
+- Clipboard: in-app, and on the system clipboard through the browser's own copy/paste events
+  (`application/x-shapeup3d+json` plus a `text/plain` form starting `ShapeUp3d clipboard v1`), so two tabs
+  can exchange geometry and a copy survives a reload. Keyboard shortcuts must not `preventDefault`, or those
+  events never fire; the menu uses `execCommand('copy')` and `navigator.clipboard.readText()`. When the
+  browser blocks either, the in-app clipboard is used silently; the newer of the two (`time`) wins.
+  Pasted text is untrusted: size cap (20 MB), schema check, count caps (vertices/edges/faces/groups/
+  definitions, nesting depth 32), coordinate bounds, cycle check, then each mesh is loaded and validated;
+  anything off is refused with a status message.
+- Paste hangs the content on the cursor by the low corner of its bounds (view centre when the cursor is
+  off the view), as a live preview: click or Enter places it, Esc cancels, snapping, arrow-key locks and a
+  typed distance work as in Move. Paste in Place is exact. One undo step each ("Paste", "Paste in Place",
+  "Cut" = copy + erase; Copy isn't one). The pasted items become the selection, in the context being edited.
+- Refused: cutting locked groups (status message), pasting into a locked context, or a shared component into
+  itself. Hidden groups are neither copied nor cut, and Delete now skips them too. Nothing new in `.su3d`.
+- Agent: `copy_selection` (read; allowed with read-only access), `cut_selection`, `paste` (offset, `at`,
+  unique), sharing the app's clipboard; undo steps `Agent: cut_selection` / `Agent: paste`.
 
 ## Deployment (VPS)
 

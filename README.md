@@ -109,6 +109,11 @@ For a hosted copy of the app, users run the bridge on their own machine instead:
   After the first click type a distance (`25`, along the cursor direction), a vector (`10,20,5`) or a point for the
   from point to go to (`[10,20,5]`). Arrow keys lock an axis, Esc cancels (the selection stays), one undo step.
   Tap Ctrl to copy; after a copy type `x5` for an array or `/5` to divide. Locked groups refuse to move.
+- Edit → Cut / Copy / Paste (`Ctrl+X` / `Ctrl+C` / `Ctrl+V`): Paste hangs the copy on the cursor (snapping,
+  arrow-key axis locks and a typed distance work as in Move; click or Enter places it, Esc cancels).
+  `Ctrl+Shift+V` pastes in place. Component copies stay copies of the same component (Paste as Unique gives
+  them their own); groups are copied whole. Copies go on the system clipboard too, so you can paste into
+  another ShapeUp3d tab.
 - `Q` Rotate: click center, click reference, click/type angle (snaps to 15°). Arrow keys pick the axis.
 - `Space` Select: click, double/triple-click, drag boxes; Ctrl add, Shift toggle. `Delete` erases.
 - `E` Eraser: click/drag over edges. Shift hides, Ctrl softens.
@@ -156,7 +161,8 @@ For a hosted copy of the app, users run the bridge on their own machine instead:
   3MF core variant). Hidden parts are left out; Selection only is an option. File → Import 3MF… brings 3MF
   objects in as groups, with their colours (exact for files from ShapeUp3d, nearest swatch otherwise).
 - File menu: New, Open (`Ctrl+O`), Save (`Ctrl+S`), Save As (`Ctrl+Shift+S`). Work is autosaved in the browser and restored on reload.
-- `Ctrl+Z` / `Ctrl+Y` undo / redo, `Ctrl+A` select all, `Ctrl+Shift+A` select none
+- `Ctrl+Z` / `Ctrl+Y` undo / redo, `Ctrl+A` select all, `Ctrl+Shift+A` select none, `Ctrl+C` / `Ctrl+X` /
+  `Ctrl+V` copy / cut / paste, `Ctrl+Shift+V` paste in place
 
 ## License
 

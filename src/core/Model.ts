@@ -87,6 +87,17 @@ export class Model {
   /** Serialized form of each mesh while it's known to be unchanged. */
   private jsonCache = new WeakMap<Mesh, MeshJSON>();
   private _epoch = 0;
+  /** Random per page load; with the replace() count it tells documents apart (see documentId). */
+  private readonly session = Math.random().toString(36).slice(2, 10);
+  private generation = 0;
+
+  /**
+   * Identifies the open document (changes on New/Open), so a paste can tell whether
+   * copied components came from this very document and may share its definitions.
+   */
+  get documentId(): string {
+    return `${this.session}.${this.generation}`;
+  }
 
   /**
    * Changes whenever a mesh other than the active one may have changed (entering
@@ -411,6 +422,7 @@ export class Model {
   /** Replaces the whole model (opening a file, New); clears undo history. */
   replace(state: ModelJSON | MeshJSON): void {
     this.previewBase = null;
+    this.generation++;
     this.jsonCache = new WeakMap();
     this._epoch++;
     this.load(isModelJSON(state) ? state : { root: state, definitions: [], nextDefinitionId: 1, editPath: [] });

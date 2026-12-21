@@ -348,6 +348,31 @@ export const TOOLS = [
     inputSchema: obj({ targets }),
   },
   {
+    name: 'copy_selection',
+    access: 'read',
+    description:
+      "Copy (Ctrl+C): puts faces, edges and groups/components (targets, or the selection) on the app's clipboard, the same one the user pastes from with Ctrl+V. Loose geometry keeps its colours and soft/smooth edges; groups are copied deeply; components stay copies of the same definition. Hidden groups are left out. Not an undo step; allowed with read-only access. Returns what was copied and its low corner (clipboard_corner).",
+    inputSchema: obj({ targets }),
+  },
+  {
+    name: 'cut_selection',
+    access: 'edit',
+    description:
+      "Cut (Ctrl+X): copy_selection, then erases the originals, as one undo step \"Agent: cut_selection\". Locked groups/components are refused; hidden ones are neither copied nor erased.",
+    inputSchema: obj({ targets }),
+  },
+  {
+    name: 'paste',
+    access: 'edit',
+    description:
+      "Paste from the app's clipboard into the current edit context, as one undo step \"Agent: paste\". With no offset/at it pastes in place (same coordinates, Ctrl+Shift+V). offset moves the copy by a vector; at puts its low corner (min x, y, z, see clipboard_corner) at a point. Pasted component copies share the definition unless unique is true (each gets its own, like Make Unique). The pasted items become the selection. Refused inside a locked group, or when a component would end up inside itself.",
+    inputSchema: obj({
+      offset: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'Move the copy by [x, y, z] mm from where it was copied.' },
+      at: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: "Put the copy's low corner at [x, y, z] mm." },
+      unique: { type: 'boolean', description: 'Give pasted component copies their own definitions. Default false.' },
+    }),
+  },
+  {
     name: 'paint',
     access: 'edit',
     description:
