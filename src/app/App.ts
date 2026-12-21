@@ -4,7 +4,6 @@ import { LockedError, Model } from '../core/Model';
 import { explode, instanceBounds, makeGroup } from '../core/groups';
 import { makeUnique } from '../core/outliner';
 import { flipAlong, type MirrorAxis } from '../core/mirror';
-import { eraseEdges, eraseFaces } from '../core/ops';
 import { getMaterial } from '../core/materials';
 import { paintFaces, paintInstances } from '../core/paint';
 import { PaintBucketTool, PaintSettings } from '../tools/PaintBucketTool';
@@ -23,6 +22,8 @@ import { FollowMeTool } from '../tools/FollowMeTool';
 import { LineTool } from '../tools/LineTool';
 import { MirrorTool } from '../tools/MirrorTool';
 import { MoveTool } from '../tools/MoveTool';
+import { PasteTool } from '../tools/PasteTool';
+import { eraseItems } from '../core/clipboard';
 import { OrbitTool, PanTool, ZoomTool } from '../tools/navigationTools';
 import { OffsetFacesTool } from '../tools/OffsetFacesTool';
 import { OffsetTool } from '../tools/OffsetTool';
@@ -56,6 +57,7 @@ import { PrintController } from './PrintController';
 import { SolidController } from './SolidController';
 import { StlController } from './StlController';
 import { Selection } from './Selection';
+import { ClipboardController } from './ClipboardController';
 import { AgentAccess } from '../agent/AgentAccess';
 import type { AgentHost, StandardViewName, ZoomMode } from '../agent/handlers';
 
@@ -81,6 +83,12 @@ export class App {
   readonly inspector: InspectorController;
   readonly print: PrintController;
   readonly outliner: OutlinerPanel;
+  readonly clipboard: ClipboardController;
+  private readonly pasteTool = new PasteTool();
+  /** The tool to return to once a paste is placed or cancelled. */
+  private pasteReturn = 'select';
+  /** Cursor over the view (viewport pixels), or null when it is elsewhere; where Paste starts. */
+  private cursor: { x: number; y: number } | null = null;
   /** Agent access (MCP bridge); null only in builds made with VITE_AGENT_BRIDGE=0. */
   readonly agent: AgentAccess | null = null;
 
@@ -174,7 +182,21 @@ export class App {
       new OrbitTool(),
       new PanTool(),
       new ZoomTool(),
+      this.pasteTool,
     );
+    const canvas = this.viewport.canvas;
+    canvas.addEventListener('pointermove', (e) => {
+      const { x, y } = this.viewport.toViewport(e.clientX, e.clientY);
+      this.cursor = { x, y };
+    });
+    canvas.addEventListener('pointerleave', () => (this.cursor = null));
+    this.clipboard = new ClipboardController({
+      model: this.model,
+      selection: this.selection,
+      setStatus: (text) => this.statusBar.setHint(text),
+      cancelTool: () => this.tools.cancel(),
+      startPaste: (payload, unique) => this.startPaste(payload, unique),
+    });
 
     new Toolbar(byId('toolbar'), this.toolbarItems(), this.tools);
     const paintPanel = new PaintPanel(byId('viewport'), this.paint, this.model, () => this.paintSelection(), () => this.tools.activate('select'));
@@ -319,6 +341,22 @@ export class App {
     return { active: this.model.active, foreign: this.foreign };
   }
 
+  /** Hangs pasted content on the cursor (the Paste tool), returning to the current tool afterwards. */
+  private startPaste(payload: import('../core/clipboard').ClipboardPayload, unique: boolean): void {
+    const active = this.tools.active?.id;
+    if (active && active !== 'paste') this.pasteReturn = active;
+    this.pasteTool.prepare({
+      payload,
+      unique,
+      cursor: this.cursor,
+      done: (message) => {
+        if (this.tools.active === this.pasteTool && !this.pasteTool.placing) this.tools.activate(this.pasteReturn);
+        if (message) this.statusBar.setHint(message);
+      },
+    });
+    this.tools.activate('paste');
+  }
+
   makeGroup(kind: 'group' | 'component'): void {
     const { faces, edges, instances } = this.selection;
     if (faces.length + edges.length + instances.length === 0) {
@@ -458,6 +496,8 @@ export class App {
 
   /** What agent tools see of the app: the model, selection and view (see src/agent). */
   private agentHost(): AgentHost {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const app = this;
     const zoom = (z: ZoomMode) => (z === 'extents' ? this.zoomExtents(false) : z === 'selection' ? this.zoomSelection(false) : undefined);
     return {
       model: this.model,
@@ -465,6 +505,15 @@ export class App {
       version: APP_VERSION,
       info: () => ({ fileName: this.document.fileName, dirty: this.document.isDirty, units: this.format.unit, tool: this.tools.active?.name ?? null }),
       cancelTool: () => this.tools.cancel(),
+      // The same clipboard as Ctrl+C / Ctrl+V (created after the agent host, hence the accessors).
+      clipboard: {
+        get current() {
+          return app.clipboard?.current ?? null;
+        },
+        set current(p) {
+          if (app.clipboard) app.clipboard.current = p;
+        },
+      },
       view: {
         screenshot: async ({ view, zoom: z, width }) => {
           const cam = this.camera;
@@ -509,11 +558,8 @@ export class App {
     if (this.selection.isEmpty) return;
     const { faces, edges, instances } = this.selection;
     this.tools.cancel();
-    this.model.transact('Erase', (m) => {
-      eraseFaces(m, faces);
-      eraseEdges(m, edges);
-      for (const inst of instances) m.instances.delete(inst.id);
-    });
+    // Hidden groups/components are kept (hidden = not there); locked ones make this throw.
+    this.model.transact('Erase', (m) => eraseItems(m, { faces, edges, instances }));
     this.selection.clear();
   }
 
@@ -590,6 +636,11 @@ export class App {
         { label: 'Undo', shortcut: 'Ctrl+Z', run: () => this.undo() },
         { label: 'Redo', shortcut: 'Ctrl+Y', run: () => this.redo() },
         { separator: true },
+        { label: 'Cut', shortcut: 'Ctrl+X', run: () => this.clipboard.copy(true) },
+        { label: 'Copy', shortcut: 'Ctrl+C', run: () => this.clipboard.copy() },
+        { label: 'Paste', shortcut: 'Ctrl+V', run: () => void this.clipboard.paste(false) },
+        { label: 'Paste in Place', shortcut: 'Ctrl+Shift+V', run: () => void this.clipboard.paste(true) },
+        { label: 'Paste as Unique', run: () => void this.clipboard.paste(false, true) },
         { label: 'Delete', shortcut: 'Delete', run: () => this.eraseSelection() },
         { separator: true },
         { label: 'Select All', shortcut: 'Ctrl+A', run: () => this.selectAll() },
@@ -740,6 +791,8 @@ export class App {
       e.preventDefault();
       return;
     }
+    // Ctrl+C / X / V (Shift+V in place): no preventDefault, the browser's copy/paste event does the work.
+    if (this.clipboard.keyDown(e)) return;
     if (e.key === 'Escape') {
       this.tools.cancel();
       return;

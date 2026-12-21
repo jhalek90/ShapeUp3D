@@ -1,5 +1,6 @@
 import { Transform } from '../core/affine';
 import { arcAround, arcPoints, arcThroughPoints, circlePoints, drawCurve } from '../core/curves';
+import { buildPayload, checkPaste, describePayload, eraseItems, pastePayload, payloadAnchor, type ClipboardPayload } from '../core/clipboard';
 import { explode, instanceBounds, makeGroup } from '../core/groups';
 import { FINISHES, getMaterial, parseMaterial, PALETTE, type Finish } from '../core/materials';
 import { closestPointOnSegment, closestSegmentSegment, TOL, Vec3, type XYZ } from '../core/math';
@@ -38,6 +39,8 @@ export interface AgentHost {
   version?: string;
   /** File name, unsaved flag, display units, active tool. */
   info?: () => { fileName: string | null; dirty: boolean; units: string; tool: string | null };
+  /** The app's in-app clipboard (shared with Ctrl+C / Ctrl+V). Headless hosts get a private one. */
+  clipboard?: { current: ClipboardPayload | null };
   /** Abandons an operation in progress (like pressing Esc) before an agent edit. */
   cancelTool?: () => void;
   view?: {
@@ -1010,6 +1013,70 @@ function erase(host: AgentHost, a: Args): ToolResult {
   return done('Erased.', report);
 }
 
+// ---- Clipboard ------------------------------------------------------------------------------
+
+const privateClipboards = new WeakMap<AgentHost, { current: ClipboardPayload | null }>();
+
+function clipboardOf(host: AgentHost): { current: ClipboardPayload | null } {
+  if (host.clipboard) return host.clipboard;
+  let c = privateClipboards.get(host);
+  if (!c) privateClipboards.set(host, (c = { current: null }));
+  return c;
+}
+
+function clipboardInfo(p: ClipboardPayload): Record<string, unknown> {
+  const anchor = payloadAnchor(p);
+  return {
+    clipboard: describePayload(p),
+    clipboard_corner: vec(anchor),
+    clipboard_counts: { faces: p.geometry.faces.length, edges: p.geometry.edges.length, groups: (p.geometry.instances ?? []).length, definitions: p.definitions.length },
+  };
+}
+
+function copyToClipboard(host: AgentHost, a: Args): ClipboardPayload {
+  const t = targetsArg(host, a.targets);
+  host.cancelTool?.();
+  const p = buildPayload(host.model, t, host.model.documentId);
+  if (!p) throw new AgentError('Nothing to copy: hidden groups and components are left out.');
+  return p;
+}
+
+function copySelection(host: AgentHost, a: Args): ToolResult {
+  const p = copyToClipboard(host, a);
+  clipboardOf(host).current = p;
+  return { data: { message: `Copied ${describePayload(p)} to the app's clipboard (not an undo step).`, ...clipboardInfo(p) } };
+}
+
+function cutSelection(host: AgentHost, a: Args): ToolResult {
+  const t = targetsArg(host, a.targets);
+  const p = copyToClipboard(host, a);
+  const { report } = edit(host, 'cut_selection', (m) => eraseItems(m, t));
+  clipboardOf(host).current = p;
+  host.selection.clear();
+  return done(`Cut ${describePayload(p)} to the app's clipboard.`, report, clipboardInfo(p));
+}
+
+function pasteTool(host: AgentHost, a: Args): ToolResult {
+  const p = clipboardOf(host).current;
+  if (!p) throw new AgentError("The app's clipboard is empty: copy_selection first.");
+  if (a.offset !== undefined && a.at !== undefined) throw new AgentError('Give offset or at, not both.');
+  const unique = bool(a.unique);
+  const shift = a.at !== undefined ? point(a.at, 'at').sub(payloadAnchor(p)) : a.offset !== undefined ? point(a.offset, 'offset') : Vec3.ZERO;
+  const opts = { source: host.model.documentId, unique };
+  const refused = checkPaste(host.model, p, opts);
+  if (refused) throw new AgentError(refused);
+  const { result, report } = edit(host, 'paste', (m, model) => pastePayload(model, m, p, Transform.translation(shift), opts), 'all');
+  const m = host.model.active;
+  host.selection.set([
+    ...result.faceIds.flatMap((id) => m.faces.get(id) ?? []),
+    ...result.edgeIds.flatMap((id) => m.edges.get(id) ?? []),
+    ...result.instanceIds.flatMap((id) => m.instances.get(id) ?? []),
+  ]);
+  return done(`Pasted ${describePayload(p)}${unique ? ' as unique' : ''}, moved by [${vec(shift).join(', ')}] mm; it is now the selection.`, report, {
+    pasted: { faces: result.faceIds.length, edges: result.edgeIds.length, groups: result.instanceIds },
+  });
+}
+
 function listPalette(): ToolResult {
   return {
     data: {
@@ -1217,6 +1284,9 @@ export const HANDLERS: Record<string, { access: 'read' | 'edit'; run: Handler }>
   follow_me: { access: 'edit', run: followMeTool },
   add_thread: { access: 'edit', run: threadTool },
   erase: { access: 'edit', run: erase },
+  copy_selection: { access: 'read', run: copySelection },
+  cut_selection: { access: 'edit', run: cutSelection },
+  paste: { access: 'edit', run: pasteTool },
   paint: { access: 'edit', run: paint },
   list_outliner: { access: 'read', run: listOutliner },
   rename: { access: 'edit', run: renameTool },

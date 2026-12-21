@@ -48,6 +48,8 @@ export interface ClipboardPayload {
   version: number;
   /** Which open document it was copied from (components share definitions only within it). */
   source: string;
+  /** When it was copied (ms since 1970), so the newest of two clipboards wins. */
+  time: number;
   /** Loose faces/edges and the top-level groups/components, in world coordinates. */
   geometry: MeshJSON;
   definitions: ClipboardDefinition[];
@@ -131,7 +133,7 @@ export function buildPayload(model: Model, items: CopyItems, source: string): Cl
 
   const geometry = temp.toJSON();
   delete geometry.guides;
-  const payload: ClipboardPayload = { type: 'shapeup3d-clipboard', version: CLIPBOARD_VERSION, source, geometry, definitions, materials: {} };
+  const payload: ClipboardPayload = { type: 'shapeup3d-clipboard', version: CLIPBOARD_VERSION, source, time: Date.now(), geometry, definitions, materials: {} };
   for (const id of usedMaterials(payload)) {
     const m = getMaterial(id);
     if (m) payload.materials[id] = m.colour;
@@ -202,6 +204,7 @@ function checkPayload(raw: unknown): ClipboardPayload {
   if (!isInt(r.version) || r.version < 1) fail('unknown version.');
   if ((r.version as number) > CLIPBOARD_VERSION) fail('it comes from a newer ShapeUp3d; reload this tab to update.');
   const source = typeof r.source === 'string' ? r.source.slice(0, 100) : '';
+  const time = typeof r.time === 'number' && Number.isFinite(r.time) ? r.time : 0;
   const totals = { vertices: 0, edges: 0, faces: 0, instances: 0 };
   const geometry = checkMesh(r.geometry, 'geometry', totals);
   const defsRaw = arr(r.definitions ?? [], 'definitions');
@@ -246,7 +249,7 @@ function checkPayload(raw: unknown): ClipboardPayload {
       if (typeof hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(hex) && id.length <= 64) materials[id] = hex.toLowerCase();
     }
   }
-  const payload: ClipboardPayload = { type: 'shapeup3d-clipboard', version: CLIPBOARD_VERSION, source, geometry, definitions, materials };
+  const payload: ClipboardPayload = { type: 'shapeup3d-clipboard', version: CLIPBOARD_VERSION, source, time, geometry, definitions, materials };
   remapMaterials(payload);
 
   // Finally build each mesh once: Mesh.load and validate() catch broken references and loops.
@@ -438,24 +441,11 @@ export function lockedContext(model: Model): string | null {
  * copied component is made (or an identical one already pasted is reused).
  */
 export function pastePayload(model: Model, mesh: Mesh, p: ClipboardPayload, t: Transform, opts: PasteOptions): PasteResult {
-  const locked = lockedContext(model);
-  if (locked) throw new PasteError(`${locked} is locked: unlock it in the Outliner to paste into it.`);
-  const sameDoc = p.source !== '' && p.source === opts.source;
+  const refused = checkPaste(model, p, opts);
+  if (refused) throw new PasteError(refused);
+  const sameDoc = sharesDefinitions(p, opts);
   const defs = new Map(p.definitions.map((d) => [d.id, d]));
   const made = new Map<number, number>();
-
-  // Definitions open for editing (the edit path): a component can't go inside itself.
-  const openDefs = new Set<number>();
-  {
-    let m = model.mesh;
-    for (const id of model.editPath) {
-      const inst = m.instances.get(id);
-      const def = inst && model.definitions.get(inst.definition);
-      if (!def) break;
-      openDefs.add(def.id);
-      m = def.mesh;
-    }
-  }
 
   const fresh = (pd: ClipboardDefinition, name: string): number => {
     const def = model.addDefinition(pd.kind, name);
@@ -485,9 +475,6 @@ export function pastePayload(model: Model, mesh: Mesh, p: ClipboardPayload, t: T
   const instanceIds: number[] = [];
   for (const inst of temp.instances.values()) {
     const defId = resolve(inst.definition, opts.unique === true);
-    for (const d of containedDefinitions(model, defId)) {
-      if (openDefs.has(d)) throw new PasteError(`Can't paste ${model.definitions.get(defId)?.name ?? 'a component'} inside itself. Use Paste as Unique, or close it first.`);
-    }
     const placed = mesh.addInstance(defId, t.multiply(inst.transform));
     copyInstanceProps(inst, placed, { flags: false });
     instanceIds.push(placed.id);
@@ -497,6 +484,47 @@ export function pastePayload(model: Model, mesh: Mesh, p: ClipboardPayload, t: T
     edgeIds: [...mesh.edges.keys()].filter((id) => !before.edges.has(id)),
     instanceIds,
   };
+}
+
+function sharesDefinitions(p: ClipboardPayload, opts: PasteOptions): boolean {
+  return p.source !== '' && p.source === opts.source;
+}
+
+/**
+ * Why a paste into the model's active context would be refused, or null if it can go
+ * ahead: the context (or a group around it) is locked, or a component copy would land
+ * inside itself.
+ */
+export function checkPaste(model: Model, p: ClipboardPayload, opts: PasteOptions): string | null {
+  const locked = lockedContext(model);
+  if (locked) return `${locked} is locked: unlock it in the Outliner to paste into it.`;
+  if (opts.unique || !sharesDefinitions(p, opts) || model.editPath.length === 0) return null;
+  // Definitions open for editing (the edit path): a shared component can't go inside itself.
+  const openDefs = new Set<number>();
+  let m = model.mesh;
+  for (const id of model.editPath) {
+    const inst = m.instances.get(id);
+    const def = inst && model.definitions.get(inst.definition);
+    if (!def) break;
+    openDefs.add(def.id);
+    m = def.mesh;
+  }
+  const kinds = new Map(p.definitions.map((d) => [d.id, d.kind]));
+  // Shared components are the ones that may contain an open definition (groups are copied).
+  const shared = new Set<number>();
+  const visit = (rows: MeshJSON['instances'], depth: number) => {
+    for (const row of rows ?? []) {
+      if (kinds.get(row[1]) === 'component' && model.definitions.get(row[1])?.kind === 'component') shared.add(row[1]);
+      else if (depth < CLIPBOARD_LIMITS.maxDepth) visit(p.definitions.find((d) => d.id === row[1])?.mesh.instances, depth + 1);
+    }
+  };
+  visit(p.geometry.instances, 0);
+  for (const id of shared) {
+    for (const d of containedDefinitions(model, id)) {
+      if (openDefs.has(d)) return `Can't paste ${model.definitions.get(id)?.name ?? 'a component'} inside itself. Use Paste as Unique, or close it first.`;
+    }
+  }
+  return null;
 }
 
 /** Definitions reachable from `id` (itself included). */

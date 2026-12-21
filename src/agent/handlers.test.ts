@@ -451,3 +451,52 @@ describe('agent outliner tools', () => {
     for (const tool of ['rename', 'make_unique', 'set_visibility']) expect((await call(tool, { group_id: id, name: 'x', visible: true })).ok).toBe(false);
   });
 });
+
+describe('agent clipboard tools', () => {
+  it('copy_selection / paste / cut_selection, with undo names and read-only rules', async () => {
+    const { ok, call, model, host, setMode } = setup();
+    await box(ok);
+    const m = model.active;
+    const all = { faces: [...m.faces.keys()], edges: [...m.edges.keys()] };
+    const group = await ok('make_group', { targets: all, kind: 'component', name: 'Block' });
+    const id = group.group_id as number;
+
+    // Read only: copy works, cut and paste are refused.
+    setMode('read');
+    const copied = await ok('copy_selection', { targets: { groups: [id] } });
+    expect(copied.clipboard).toBe('1 component');
+    expect(copied.clipboard_corner).toEqual([0, 0, 0]);
+    expect((await call('paste', { offset: [30, 0, 0] })).ok).toBe(false);
+    expect((await call('cut_selection', { targets: { groups: [id] } })).ok).toBe(false);
+    expect(model.undoName).toBe('Agent: make_group');
+
+    setMode('edit');
+    const pasted = await ok('paste', { offset: [30, 0, 0] });
+    expect(model.undoName).toBe('Agent: paste');
+    const copyId = pasted.pasted.groups[0] as number;
+    const copy = model.active.instances.get(copyId)!;
+    expect(copy.definition).toBe(model.active.instances.get(id)!.definition);
+    expect(copy.transform.apply({ x: 0, y: 0, z: 0 }).x).toBeCloseTo(30, 9);
+    expect(host.selection.instances.map((i) => i.id)).toEqual([copyId]);
+
+    const unique = await ok('paste', { at: [0, 40, 0], unique: true });
+    const u = model.active.instances.get(unique.pasted.groups[0])!;
+    expect(u.definition).not.toBe(copy.definition);
+    expect(u.transform.apply({ x: 0, y: 0, z: 0 }).y).toBeCloseTo(40, 9);
+    expect((await call('paste', { at: [0, 0, 0], offset: [1, 0, 0] })).error).toMatch(/not both/);
+
+    // Cut: one undo step; undo brings the original back.
+    await ok('cut_selection', { targets: { groups: [id] } });
+    expect(model.undoName).toBe('Agent: cut_selection');
+    expect(model.active.instances.has(id)).toBe(false);
+    await ok('undo');
+    expect(model.active.instances.has(id)).toBe(true);
+
+    // Locked: cut is refused and nothing changes.
+    await ok('set_visibility', { group_id: id, locked: true });
+    const refused = await call('cut_selection', { targets: { groups: [id] } });
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toMatch(/locked/);
+    expect(model.active.instances.has(id)).toBe(true);
+  });
+});
