@@ -25,6 +25,11 @@ export interface ExportObject {
   name: string;
   /** Id of the top-level instance it came from; undefined for loose geometry. */
   instanceId?: number;
+  /**
+   * With `parts`: the name of the group/component this mesh belongs to (the
+   * innermost one on its path). Objects with the same `instanceId` make one body.
+   */
+  part?: string;
   /** Flat x, y, z in world millimetres; shared corners are welded. */
   vertices: number[];
   /** Flat v1, v2, v3 indices into vertices, counter-clockwise seen from outside. */
@@ -51,6 +56,16 @@ export interface MaterialsForExportOptions {
    * (id "default") instead of index -1, so a writer can colour every triangle.
    */
   defaultColor?: string;
+  /**
+   * One object per placed mesh (a group nested in a body is its own object, with
+   * `part` set) instead of one per top-level body. Each closed mesh then stays a
+   * clean solid even where nested parts touch or overlap.
+   */
+  parts?: boolean;
+  /** Instances to leave out with everything inside them (e.g. hidden ones). */
+  skipInstance?: (inst: Instance) => boolean;
+  /** Only these of the root mesh's loose faces (by id), when loose faces are exported. */
+  faceIds?: ReadonlySet<number>;
 }
 
 const DEFAULT_ID = 'default';
@@ -74,18 +89,24 @@ export function materialsForExport(model: Model, options: MaterialsForExportOpti
   const includeLoose = !only || !!options.includeLoose;
   const defaultHex = options.defaultColor ? options.defaultColor.toLowerCase() : null;
 
-  // Objects keyed by top-level instance id (-1 = loose root geometry); built in traversal order.
-  const bodies = new Map<number, { name: string; instanceId?: number; vertices: number[]; triangles: number[]; ids: (string | null)[] }>();
+  // Objects keyed by top-level instance id (-1 = loose root geometry), or by placed
+  // mesh with `parts`; built in traversal order.
+  type Body = { name: string; instanceId?: number; part?: string; vertices: number[]; triangles: number[]; ids: (string | null)[] };
+  const bodies = new Map<number | string, Body>();
+  let visit = 0;
 
   model.traverse((mesh, t, path) => {
+    visit++;
     if (mesh.faces.size === 0) return;
     const top = path[0];
     if (top ? only && !only.has(top.id) : !includeLoose) return;
-    const key = top ? top.id : -1;
+    if (options.skipInstance && path.some(options.skipInstance)) return;
+    const key = options.parts ? `${visit}` : top ? top.id : -1;
     let body = bodies.get(key);
     if (!body) {
       const def = top && model.definitions.get(top.definition);
       body = { name: def ? def.name : 'Model', instanceId: top?.id, vertices: [], triangles: [], ids: [] };
+      if (options.parts) body.part = path.length ? (model.definitions.get(path[path.length - 1]!.definition)?.name ?? body.name) : body.name;
       bodies.set(key, body);
     }
     // Innermost painted instance on the path: what unpainted faces show.
@@ -105,7 +126,9 @@ export function materialsForExport(model: Model, options: MaterialsForExportOpti
       }
       return i;
     };
+    const faceIds = path.length === 0 ? options.faceIds : undefined;
     for (const f of mesh.faces.values()) {
+      if (faceIds && !faceIds.has(f.id)) continue;
       const material = getMaterial(f.material ?? inherited)?.id ?? null;
       for (const [a, b, c] of triangulateFaceVertices(f)) {
         if (mirrored) body.triangles.push(at(a), at(c), at(b));
@@ -135,6 +158,7 @@ export function materialsForExport(model: Model, options: MaterialsForExportOpti
     .map((b) => ({
       name: b.name,
       ...(b.instanceId !== undefined ? { instanceId: b.instanceId } : {}),
+      ...(b.part !== undefined ? { part: b.part } : {}),
       vertices: b.vertices,
       triangles: b.triangles,
       triangleMaterial: b.ids.map((id) => indexOf.get(id) ?? -1),
