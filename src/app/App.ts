@@ -41,6 +41,9 @@ import { ToolManager } from '../tools/ToolManager';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { StatusBar } from '../ui/StatusBar';
 import { Toolbar, type ToolbarItem } from '../ui/Toolbar';
+import { ThemeController, themeLabel, type ThemeChoice } from '../ui/theme';
+import { THEME_SHORTCUT, themeButton } from '../ui/ThemeButton';
+import { setViewPalette, VIEW_PALETTES, withLightView } from '../viewport/viewTheme';
 import type { LengthFormat } from '../units/length';
 import { CameraController, type StandardView } from '../viewport/CameraController';
 import { InputRouter } from '../viewport/InputRouter';
@@ -91,8 +94,11 @@ export class App {
   private cursor: { x: number; y: number } | null = null;
   /** Agent access (MCP bridge); null only in builds made with VITE_AGENT_BRIDGE=0. */
   readonly agent: AgentAccess | null = null;
+  /** UI theme (Dark / Light / Auto); index.html already applied it before first paint. */
+  readonly theme = new ThemeController();
 
   constructor() {
+    this.theme.onChange((t) => setViewPalette(VIEW_PALETTES[t]));
     this.viewport = new Viewport(byId('viewport'), this.camera);
     this.statusBar = new StatusBar(this.format.unit);
 
@@ -280,6 +286,8 @@ export class App {
       'Ctrl+Y': () => this.redo(),
       'Ctrl+Shift+Z': () => this.redo(),
       F2: () => this.outliner.renameCurrent(),
+      // SketchUp has no default here; D was free ("dark").
+      [THEME_SHORTCUT]: () => this.cycleTheme(),
     };
 
     this.statusBar.onSubmit = (text) => this.enterMeasurement(text);
@@ -522,16 +530,20 @@ export class App {
           try {
             if (view !== 'current') cam.setStandardView(view as StandardViewName, false);
             zoom(z);
-            this.viewport.renderNow();
-            // Copy right after rendering, in the same task, while the drawing buffer is valid.
-            const src = this.viewport.canvas;
-            const scale = Math.min(1, width / src.width);
-            const out = document.createElement('canvas');
-            out.width = Math.max(1, Math.round(src.width * scale));
-            out.height = Math.max(1, Math.round(src.height * scale));
-            out.getContext('2d')!.drawImage(src, 0, 0, out.width, out.height);
-            const url = out.toDataURL('image/png');
-            return { base64: url.slice(url.indexOf(',') + 1), width: out.width, height: out.height };
+            // Screenshots always use the light view (flat #f2f3f5 background, no overlay),
+            // whatever the UI theme, so exported images don't change with it.
+            const shot = withLightView(() => {
+              this.viewport.renderNow();
+              // Copy right after rendering, in the same task, while the drawing buffer is valid.
+              const src = this.viewport.canvas;
+              const scale = Math.min(1, width / src.width);
+              const out = document.createElement('canvas');
+              out.width = Math.max(1, Math.round(src.width * scale));
+              out.height = Math.max(1, Math.round(src.height * scale));
+              out.getContext('2d')!.drawImage(src, 0, 0, out.width, out.height);
+              return { url: out.toDataURL('image/png'), width: out.width, height: out.height };
+            });
+            return { base64: shot.url.slice(shot.url.indexOf(',') + 1), width: shot.width, height: shot.height };
           } finally {
             if (moved) {
               cam.lookAt(saved.position, saved.target);
@@ -717,6 +729,15 @@ export class App {
         { separator: true },
         { label: 'Dock Outliner Left', run: () => this.outliner.setSide('left'), checked: () => this.outliner.side === 'left' },
         { label: 'Dock Outliner Right', run: () => this.outliner.setSide('right'), checked: () => this.outliner.side === 'right' },
+        { separator: true },
+        ...(['dark', 'light', 'auto'] as ThemeChoice[]).map(
+          (choice): MenuItem => ({
+            label: `Theme: ${themeLabel(choice)}${choice === 'auto' ? ' (follow system)' : ''}`,
+            ...(choice === 'dark' ? { shortcut: THEME_SHORTCUT } : {}),
+            run: () => this.theme.set(choice),
+            checked: () => this.theme.choice === choice,
+          }),
+        ),
       ],
       'left',
     );
@@ -778,7 +799,14 @@ export class App {
       { type: 'command', label: 'Zoom Selection', title: 'Zoom Selection (Shift+F): frame what is selected', run: () => this.zoomSelection() },
       { type: 'separator' },
       { type: 'menu', menu: cameraMenu },
+      { type: 'element', element: themeButton(this.theme) },
     ];
+  }
+
+  private cycleTheme(): void {
+    this.theme.cycle();
+    const choice = this.theme.choice;
+    this.statusBar.setHint(`Theme: ${choice === 'auto' ? `Auto (following the system: ${themeLabel(this.theme.theme)})` : themeLabel(choice)}.`);
   }
 
   private enterMeasurement(text: string): void {

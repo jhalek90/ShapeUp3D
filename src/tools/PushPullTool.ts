@@ -7,6 +7,7 @@ import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import { CtrlTap } from './locks';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const DRAG_PX = 6;
 /** Pixels within which the moving face snaps into the plane of a face in line with it. */
@@ -142,7 +143,7 @@ export class PushPullTool implements Tool {
   draw(o: Overlay): void {
     if (this.drag && this.current) {
       const end = this.drag.origin.addScaled(this.drag.normal, this.drag.distance);
-      o.line(this.drag.origin, end, { color: '#555', width: 1, dash: [4, 3] });
+      o.line(this.drag.origin, end, { color: view.inkSoft, width: 1, dash: [4, 3] });
       drawInference(o, this.current, this.last);
     }
   }

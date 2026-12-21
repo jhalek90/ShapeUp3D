@@ -11,6 +11,7 @@ import { drawInference } from './drawInference';
 import { AXIS_NAMES, CtrlTap } from './locks';
 import { hoverTarget, targetsAt, transformTargets, type Targets } from './targets';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const ARROW_AXES: Partial<Record<string, Axis>> = { ArrowRight: 'x', ArrowLeft: 'y', ArrowUp: 'z' };
 /** Angles snap to multiples of this when the cursor is close. */
@@ -161,11 +162,11 @@ export class RotateTool implements Tool {
     }
     o.polyline(circle, { color, width: 1.5 }, true);
     if (this.reference && this.center) {
-      o.line(this.center, this.center.addScaled(this.reference, radius * 1.6), { color: '#555', width: 1, dash: [4, 3] });
+      o.line(this.center, this.center.addScaled(this.reference, radius * 1.6), { color: view.inkSoft, width: 1, dash: [4, 3] });
       const r = rotation(Vec3.ZERO, this.axis, this.angle)(this.reference);
-      o.line(this.center, this.center.addScaled(r, radius * 1.6), { color: '#111', width: 1.5 });
+      o.line(this.center, this.center.addScaled(r, radius * 1.6), { color: view.ink, width: 1.5 });
     } else if (this.center) {
-      o.line(this.center, cur.point, { color: '#555', width: 1, dash: [4, 3] });
+      o.line(this.center, cur.point, { color: view.inkSoft, width: 1, dash: [4, 3] });
     }
     drawInference(o, cur, this.last);
   }
@@ -206,7 +207,7 @@ export class RotateTool implements Tool {
 
   private axisColor(): string {
     for (const a of ['x', 'y', 'z'] as const) if (Math.abs(this.axis.dot(AXIS_DIRS[a])) > 1 - 1e-9) return AXIS_COLORS[a];
-    return '#777';
+    return view.inkSoft;
   }
 
   private commit(angle: number): void {

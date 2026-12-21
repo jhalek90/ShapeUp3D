@@ -7,6 +7,8 @@ export type ToolbarItem =
   /** A tool that isn't implemented yet; shown disabled. */
   | { type: 'soon'; label: string; shortcut?: string }
   | { type: 'menu'; menu: Menu }
+  /** A ready-made control (e.g. the theme toggle). */
+  | { type: 'element'; element: HTMLElement }
   | { type: 'separator' }
   | { type: 'spacer' };
 
@@ -39,6 +41,8 @@ export class Toolbar {
         return el('span', 'tool-spacer');
       case 'menu':
         return item.menu.element;
+      case 'element':
+        return item.element;
       case 'soon': {
         const button = el('button', 'tool-btn');
         button.textContent = item.label;

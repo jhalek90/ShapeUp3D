@@ -8,6 +8,7 @@ import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import { InferenceLocks } from './locks';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const ARROW_AXES: Partial<Record<string, Axis>> = { ArrowRight: 'x', ArrowLeft: 'y', ArrowUp: 'z' };
 const SIDES = /^\s*(\d+)\s*s\s*$/i;
@@ -154,9 +155,9 @@ export class Arc3Tool implements Tool {
 
   draw(o: Overlay): void {
     const cur = this.current;
-    if (this.arc) o.polyline(arcPoints(this.arc, this.segments), { color: '#111', width: 1.5 });
-    else if (this.start && cur) o.line(this.start.point, this.mid ?? cur.point, { color: (!this.mid && inferenceColor(cur)) || '#111', width: 1.5, dash: this.mid ? [4, 3] : undefined });
-    if (this.mid) o.marker(this.mid, 'circle', '#111');
+    if (this.arc) o.polyline(arcPoints(this.arc, this.segments), { color: view.ink, width: 1.5 });
+    else if (this.start && cur) o.line(this.start.point, this.mid ?? cur.point, { color: (!this.mid && inferenceColor(cur)) || view.ink, width: 1.5, dash: this.mid ? [4, 3] : undefined });
+    if (this.mid) o.marker(this.mid, 'circle', view.ink);
     if (cur) drawInference(o, this.tangent ? { ...cur, kind: 'free', tooltip: 'Tangent to Edge', ref: undefined, refTooltip: undefined } : cur, this.last);
     if (this.arc && this.tangent) o.marker(this.arc.start, 'circle', '#18b8d2');
   }
@@ -357,10 +358,10 @@ export class PieTool implements Tool {
     const cur = this.current;
     if (c && this.start) {
       const arc = this.arcFor(this.sweep);
-      if (arc) o.polyline([c, ...arcPoints(arc, this.segments), c], { color: '#111', width: 1.5 });
-      else o.line(c, this.start, { color: '#111', width: 1.5 });
+      if (arc) o.polyline([c, ...arcPoints(arc, this.segments), c], { color: view.ink, width: 1.5 });
+      else o.line(c, this.start, { color: view.ink, width: 1.5 });
     } else if (c && cur) {
-      o.line(c, this.plane().projectPoint(cur.point), { color: '#111', width: 1.5, dash: [4, 3] });
+      o.line(c, this.plane().projectPoint(cur.point), { color: view.ink, width: 1.5, dash: [4, 3] });
     }
     if (cur) drawInference(o, cur, this.last);
   }

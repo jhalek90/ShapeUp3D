@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { StandardView } from './CameraController';
+import { view } from './viewTheme';
 
 // The orientation cube in the viewport's top-right corner: shows which way X/Y/Z
 // point, click a face for that standard view, drag it to orbit. Drawn on its own
@@ -98,10 +99,11 @@ const CUBE = { x: 66, y: 54 };
 const TRIAD = { x: 20, y: 100, len: 15 };
 const MARGIN = 8;
 const DRAG_PX = 3;
-const AXES: [THREE.Vector3Tuple, string, string][] = [
-  [[1, 0, 0], 'X', '#d02020'],
-  [[0, 1, 0], 'Y', '#20a020'],
-  [[0, 0, 1], 'Z', '#2040d0'],
+/** Triad axes; colours are the view's axis colours (viewTheme.ts), read when drawn. */
+const AXES: [THREE.Vector3Tuple, string, 'axisX' | 'axisY' | 'axisZ'][] = [
+  [[1, 0, 0], 'X', 'axisX'],
+  [[0, 1, 0], 'Y', 'axisY'],
+  [[0, 0, 1], 'Z', 'axisZ'],
 ];
 
 /**
@@ -196,7 +198,7 @@ export class ViewCube implements ViewportWidget {
     const q = this.orientation();
     this.faces = viewCubeFaces(q, CUBE.x, CUBE.y, HALF);
     const inv = q.clone().invert();
-    const axes = AXES.map(([v, label, color]) => ({ dir: new THREE.Vector3(...v).applyQuaternion(inv), label, color }));
+    const axes = AXES.map(([v, label, key]) => ({ dir: new THREE.Vector3(...v).applyQuaternion(inv), label, color: view[key] }));
 
     g.font = '600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
     g.textAlign = 'center';
@@ -207,15 +209,15 @@ export class ViewCube implements ViewportWidget {
       f.points.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
       g.closePath();
       // Lit from the front: faces turned toward you are lighter.
-      const shade = Math.round(196 + 52 * f.facing);
+      const shade = Math.round(view.cubeShadeBase + view.cubeShadeRange * f.facing);
       g.fillStyle = hot ? 'rgba(110, 165, 235, 0.97)' : `rgba(${shade}, ${shade}, ${Math.min(255, shade + 6)}, 0.95)`;
       g.fill();
-      g.strokeStyle = 'rgba(60, 66, 78, 0.9)';
+      g.strokeStyle = view.cubeStroke;
       g.lineWidth = 1;
       g.stroke();
       if (f.facing > 0.2) {
         g.globalAlpha = Math.min(1, (f.facing - 0.2) * 4);
-        g.fillStyle = hot ? '#fff' : '#1f2328';
+        g.fillStyle = hot ? '#fff' : view.cubeLabel;
         g.fillText(f.label, f.centre.x, f.centre.y);
         g.globalAlpha = 1;
       }

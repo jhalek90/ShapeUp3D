@@ -4,11 +4,11 @@ import { clipSegmentInFront } from './clip';
 import type { Navigator } from './Navigator';
 import type { CursorHit } from './pivot';
 import type { ViewportWidget } from './ViewCube';
+import { onViewPalette, view } from './viewTheme';
 
 // SketchUp convention: Z is up. Red = X, green = Y, blue = Z. Model units are mm.
 
 const AXIS_LENGTH = 1_000_000;
-const AXIS_COLORS = { x: 0xd02020, y: 0x20a020, z: 0x2040d0 } as const;
 const GROUND = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 /** Ground hits farther than this many focus distances are treated as "near the horizon". */
 const MAX_GROUND_PICK = 50;
@@ -30,8 +30,9 @@ export class Viewport {
 
   private readonly resizeObserver: ResizeObserver;
   private readonly raycaster = new THREE.Raycaster();
-  private readonly axisLines: { line: THREE.Line; end: THREE.Vector3 }[] = [];
+  private readonly axisLines: { line: THREE.Line; end: THREE.Vector3; axis: 'x' | 'y' | 'z' }[] = [];
   private grid!: THREE.GridHelper;
+  private backgroundTexture: THREE.Texture | null = null;
 
   constructor(
     container: HTMLElement,
@@ -43,13 +44,13 @@ export class Viewport {
     this.renderer.setPixelRatio(window.devicePixelRatio);
     container.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color(0xf2f3f5);
     this.modelRoot.name = 'model';
     this.scene.add(this.modelRoot);
 
     this.addLights();
     this.addAxes();
-    this.addGrid();
+    // Background, grid and axis colours follow the UI theme (viewTheme.ts).
+    onViewPalette(() => this.applyPalette());
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -130,13 +131,13 @@ export class Viewport {
   private addAxes(): void {
     const axes = new THREE.Group();
     axes.name = 'axes';
-    const dirs: [keyof typeof AXIS_COLORS, THREE.Vector3][] = [
+    const dirs: ['x' | 'y' | 'z', THREE.Vector3][] = [
       ['x', new THREE.Vector3(1, 0, 0)],
       ['y', new THREE.Vector3(0, 1, 0)],
       ['z', new THREE.Vector3(0, 0, 1)],
     ];
     for (const [key, dir] of dirs) {
-      const color = AXIS_COLORS[key];
+      const color = 0xffffff; // set by applyPalette
       for (const sign of [1, -1]) {
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', new THREE.Float32BufferAttribute(6, 3));
@@ -148,7 +149,7 @@ export class Viewport {
         const line = new THREE.Line(geometry, material);
         line.frustumCulled = false;
         axes.add(line);
-        this.axisLines.push({ line, end: dir.clone().multiplyScalar(sign * AXIS_LENGTH) });
+        this.axisLines.push({ line, end: dir.clone().multiplyScalar(sign * AXIS_LENGTH), axis: key });
       }
     }
     this.scene.add(axes);
@@ -178,9 +179,39 @@ export class Viewport {
     }
   }
 
+  private applyPalette(): void {
+    // Flat colour when top and bottom match (the light theme, and so every screenshot).
+    this.backgroundTexture?.dispose();
+    this.backgroundTexture = null;
+    if (view.backgroundTop === view.backgroundBottom) {
+      this.scene.background = new THREE.Color(view.backgroundTop);
+    } else {
+      const c = document.createElement('canvas');
+      c.width = 2;
+      c.height = 256;
+      const g = c.getContext('2d')!;
+      const grad = g.createLinearGradient(0, 0, 0, c.height);
+      grad.addColorStop(0, view.backgroundTop);
+      grad.addColorStop(1, view.backgroundBottom);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, c.width, c.height);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.backgroundTexture = tex;
+      this.scene.background = tex;
+    }
+    const axisColor = { x: view.axisX, y: view.axisY, z: view.axisZ };
+    for (const { line, axis } of this.axisLines) (line.material as THREE.LineBasicMaterial).color.set(axisColor[axis]);
+    if (this.grid) {
+      this.scene.remove(this.grid);
+      this.grid.dispose();
+    }
+    this.addGrid();
+  }
+
   /** A 250 mm "build plate" grid with 10 mm cells on the ground plane. */
   private addGrid(): void {
-    const grid = new THREE.GridHelper(250, 25, 0xb8bcc4, 0xd6d9de);
+    const grid = new THREE.GridHelper(250, 25, view.gridMajor, view.gridMinor);
     grid.rotation.x = Math.PI / 2; // GridHelper lies in XZ; rotate into XY (Z-up)
     grid.position.set(125, 125, 0);
     grid.name = 'grid';

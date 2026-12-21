@@ -6,22 +6,23 @@ import type { Edge, Face, Instance, Mesh, Vertex } from '../core/Mesh';
 import { getMaterial, hexToInt } from '../core/materials';
 import type { Model } from '../core/Model';
 import { triangulateFace, triangulateFaceVertices } from '../core/triangulate';
+import { onViewPalette, view } from './viewTheme';
 
 // SketchUp's default style: white-ish front faces, blue-grey back faces, black edges.
+// Face colours are model colours (same in every theme); edge and highlight colours come
+// from the view palette (viewTheme.ts): edges with no face sit on the background, so the
+// dark theme draws those light.
 const FRONT_COLOR = 0xf4f4f2;
 const BACK_COLOR = 0x9eafbd;
-const EDGE_COLOR = 0x1a1a1a;
 /** Opacity of everything outside the group being edited. */
 const FADED_OPACITY = 0.3;
 
 export type HighlightLayer = 'selection' | 'hover';
-const HIGHLIGHT_STYLE: Record<HighlightLayer, { color: number; faceOpacity: number }> = {
-  selection: { color: 0x2f6fde, faceOpacity: 0.32 },
-  hover: { color: 0x2f9dde, faceOpacity: 0.18 },
-};
+const HIGHLIGHT_OPACITY: Record<HighlightLayer, number> = { selection: 0.32, hover: 0.18 };
 
 interface Highlight {
   faceMaterial: THREE.MeshBasicMaterial;
+  edgeMaterial: THREE.LineBasicMaterial;
   faceIds: Set<number>;
   edgeIds: Set<number>;
   instanceIds: Set<number>;
@@ -48,11 +49,14 @@ interface LayerData {
   matte: Buffers;
   satin: Buffers;
   edges: number[];
+  /** Edges with no face. */
+  loose: number[];
 }
 const newLayerData = (): LayerData => ({
   matte: { positions: [], normals: [], colors: [] },
   satin: { positions: [], normals: [], colors: [] },
   edges: [],
+  loose: [],
 });
 
 /** Linear-space RGB of a material (or the default front colour), cached. */
@@ -72,7 +76,9 @@ function linearColour(material: string | null): [number, number, number] {
 interface Layer {
   faces: THREE.BufferGeometry;
   edges: THREE.BufferGeometry;
+  loose: THREE.BufferGeometry;
 }
+const newLayer = (): Layer => ({ faces: new THREE.BufferGeometry(), edges: new THREE.BufferGeometry(), loose: new THREE.BufferGeometry() });
 
 /**
  * Keeps three.js geometry in sync with the model: the mesh being edited and
@@ -80,8 +86,9 @@ interface Layer {
  * Highlights mark faces/edges of the active mesh, and groups by their bounding box.
  */
 export class ModelRenderer {
-  private readonly normal: Layer = { faces: new THREE.BufferGeometry(), edges: new THREE.BufferGeometry() };
-  private readonly faded: Layer = { faces: new THREE.BufferGeometry(), edges: new THREE.BufferGeometry() };
+  private readonly normal: Layer = newLayer();
+  private readonly faded: Layer = newLayer();
+  private hoverTint: string | null = null;
   private builtVersion = -1;
   private readonly highlights = new Map<HighlightLayer, Highlight>();
   private highlightsDirty = false;
@@ -100,6 +107,8 @@ export class ModelRenderer {
       depthWrite: opacity === 1,
     });
     const faceMaterial = (color: number, side: THREE.Side, opacity = 1) => new THREE.MeshLambertMaterial({ color, side, ...common(opacity) });
+    const edgeMaterials: THREE.LineBasicMaterial[] = [];
+    const looseMaterials: THREE.LineBasicMaterial[] = [];
     const add = (layer: Layer, opacity: number, name: string) => {
       // Front: [matte, satin] by draw group, coloured per vertex. Back: one material (groups ignored).
       const frontMaterials = [
@@ -108,26 +117,33 @@ export class ModelRenderer {
       ];
       const front = new THREE.Mesh(layer.faces, frontMaterials);
       const back = new THREE.Mesh(layer.faces, faceMaterial(BACK_COLOR, THREE.BackSide, opacity));
-      const edges = new THREE.LineSegments(layer.edges, new THREE.LineBasicMaterial({ color: EDGE_COLOR, transparent: opacity < 1, opacity }));
+      const lineMaterial = (into: THREE.LineBasicMaterial[]) => {
+        const m = new THREE.LineBasicMaterial({ transparent: opacity < 1, opacity });
+        into.push(m);
+        return m;
+      };
+      const edges = new THREE.LineSegments(layer.edges, lineMaterial(edgeMaterials));
+      const loose = new THREE.LineSegments(layer.loose, lineMaterial(looseMaterials));
       edges.raycast = () => {}; // picking hits faces; edges are found by the inference engine
+      loose.raycast = () => {};
       front.name = `${name}-front`;
       back.name = `${name}-back`;
       edges.name = `${name}-edges`;
-      root.add(front, back, edges);
+      loose.name = `${name}-loose-edges`;
+      root.add(front, back, edges, loose);
     };
     add(this.normal, 1, 'model');
     add(this.faded, FADED_OPACITY, 'faded');
 
     // Highlights draw over faces (no depth offset) and over edges (later render order).
     for (const layer of ['hover', 'selection'] as const) {
-      const style = HIGHLIGHT_STYLE[layer];
       const faces = new THREE.BufferGeometry();
       const edgeGeo = new THREE.BufferGeometry();
       const faceMesh = new THREE.Mesh(
         faces,
-        new THREE.MeshBasicMaterial({ color: style.color, transparent: true, opacity: style.faceOpacity, depthWrite: false, side: THREE.DoubleSide }),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: HIGHLIGHT_OPACITY[layer], depthWrite: false, side: THREE.DoubleSide }),
       );
-      const edgeLines = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: style.color }));
+      const edgeLines = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial());
       // Selected faces get stripes of the highlight blue and white, so the selection
       // reads on every colour (blue on a blue face, white on a white one).
       if (layer === 'selection') {
@@ -143,8 +159,17 @@ export class ModelRenderer {
       faceMesh.raycast = () => {};
       edgeLines.raycast = () => {};
       root.add(faceMesh, edgeLines);
-      this.highlights.set(layer, { faceMaterial: faceMesh.material, faceIds: new Set(), edgeIds: new Set(), instanceIds: new Set(), faces, edges: edgeGeo });
+      this.highlights.set(layer, { faceMaterial: faceMesh.material, edgeMaterial: edgeLines.material, faceIds: new Set(), edgeIds: new Set(), instanceIds: new Set(), faces, edges: edgeGeo });
     }
+    onViewPalette(() => {
+      for (const m of edgeMaterials) m.color.set(view.edge);
+      for (const m of looseMaterials) m.color.set(view.looseEdge);
+      for (const [layer, h] of this.highlights) {
+        h.faceMaterial.color.set(view[layer]);
+        h.edgeMaterial.color.set(view[layer]);
+      }
+      this.setHoverColor(this.hoverTint);
+    });
     this.update();
   }
 
@@ -162,9 +187,10 @@ export class ModelRenderer {
    * current colour), or back to the normal hover blue with null.
    */
   setHoverColor(hex: string | null): void {
+    this.hoverTint = hex;
     const m = this.highlights.get('hover')!.faceMaterial;
-    m.color.set(hex ?? HIGHLIGHT_STYLE.hover.color);
-    m.opacity = hex ? 0.6 : HIGHLIGHT_STYLE.hover.faceOpacity;
+    m.color.set(hex ?? view.hover);
+    m.opacity = hex ? 0.6 : HIGHLIGHT_OPACITY.hover;
   }
 
   /** Rebuilds GPU buffers if the model changed since the last call. Cheap otherwise. */
@@ -247,7 +273,7 @@ function appendMesh(mesh: Mesh, t: Transform, inherited: string | null, out: Lay
     if (e.hidden || e.soft) continue;
     const a = pos(e.v0.pos);
     const b = pos(e.v1.pos);
-    out.edges.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    (e.faces.size > 0 ? out.edges : out.loose).push(a.x, a.y, a.z, b.x, b.y, b.z);
   }
 }
 
@@ -272,6 +298,9 @@ function setBuffers(layer: Layer, data: LayerData): void {
   layer.edges.setAttribute('position', new THREE.Float32BufferAttribute(data.edges, 3));
   layer.edges.computeBoundingBox();
   layer.edges.computeBoundingSphere();
+  layer.loose.setAttribute('position', new THREE.Float32BufferAttribute(data.loose, 3));
+  layer.loose.computeBoundingBox();
+  layer.loose.computeBoundingSphere();
 }
 
 /** The 12 edges of an axis-aligned box, as line-segment coordinates. */

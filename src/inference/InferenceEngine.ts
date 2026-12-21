@@ -4,6 +4,7 @@ import { faceContainsPoint, type Edge, type Face, type Guide, type Mesh, type Ve
 import { curveTangents, endTangent } from '../core/curves';
 import type { ForeignGeometry, ForeignPart, SnapExclusion } from '../core/scene';
 import type { CameraController } from '../viewport/CameraController';
+import { view } from '../viewport/viewTheme';
 
 // Inference ("snapping"): turns a cursor position into a meaningful 3D point.
 //
@@ -31,7 +32,18 @@ import type { CameraController } from '../viewport/CameraController';
 
 export type Axis = 'x' | 'y' | 'z';
 export const AXIS_DIRS: Record<Axis, Vec3> = { x: Vec3.X, y: Vec3.Y, z: Vec3.Z };
-export const AXIS_COLORS: Record<Axis, string> = { x: '#d42020', y: '#1f9d1f', z: '#2448d8' };
+/** Red / green / blue, lifted a little in the dark theme so they read on its background. */
+export const AXIS_COLORS: Readonly<Record<Axis, string>> = {
+  get x() {
+    return view.inferX;
+  },
+  get y() {
+    return view.inferY;
+  },
+  get z() {
+    return view.inferZ;
+  },
+};
 /** Parallel / perpendicular inference colour (SketchUp's magenta). */
 export const MAGENTA = '#d61fd6';
 /** Tangent inference colour (SketchUp's cyan). */

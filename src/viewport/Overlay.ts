@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { XYZ } from '../core/math';
 import type { CameraController } from './CameraController';
 import { clipSegmentInFront } from './clip';
+import { view } from './viewTheme';
 
 export interface LineStyle {
   color: string;
@@ -70,13 +71,10 @@ export class Overlay {
     if (!sa || !sb) return;
     const g = this.g;
     g.save();
-    g.strokeStyle = style.color;
-    g.lineWidth = style.width ?? 1.5;
-    g.setLineDash(style.dash ?? []);
     g.beginPath();
     g.moveTo(sa.x, sa.y);
     g.lineTo(sb.x, sb.y);
-    g.stroke();
+    this.haloed(style, style.width ?? 1.5);
     g.restore();
   }
 
@@ -84,11 +82,28 @@ export class Overlay {
   rect(x0: number, y0: number, x1: number, y1: number, style: LineStyle): void {
     const g = this.g;
     g.save();
-    g.strokeStyle = style.color;
-    g.lineWidth = style.width ?? 1;
-    g.setLineDash(style.dash ?? []);
-    g.strokeRect(Math.min(x0, x1) + 0.5, Math.min(y0, y1) + 0.5, Math.abs(x1 - x0), Math.abs(y1 - y0));
+    g.beginPath();
+    g.rect(Math.min(x0, x1) + 0.5, Math.min(y0, y1) + 0.5, Math.abs(x1 - x0), Math.abs(y1 - y0));
+    this.haloed(style, style.width ?? 1);
     g.restore();
+  }
+
+  /**
+   * Strokes the current path; in the dark theme over a dark halo first, so light
+   * preview lines read on light faces as well as on the dark background.
+   */
+  private haloed(style: LineStyle, width: number): void {
+    const g = this.g;
+    if (view.inkHalo) {
+      g.setLineDash([]);
+      g.strokeStyle = view.inkHalo;
+      g.lineWidth = width + 2;
+      g.stroke();
+    }
+    g.strokeStyle = style.color;
+    g.lineWidth = width;
+    g.setLineDash(style.dash ?? []);
+    g.stroke();
   }
 
   /** A world-space polyline (e.g. the Rotate tool's protractor). */
@@ -104,7 +119,7 @@ export class Overlay {
     const g = this.g;
     g.save();
     g.fillStyle = color;
-    g.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+    g.strokeStyle = view.markerStroke;
     g.lineWidth = 1;
     g.beginPath();
     switch (shape) {
@@ -136,7 +151,8 @@ export class Overlay {
         return;
     }
     g.fill();
-    if (shape !== 'dot') g.stroke();
+    // Dots get an outline only in the dark theme (light ink on a light face).
+    if (shape !== 'dot' || view.inkHalo) g.stroke();
     g.restore();
   }
 
@@ -187,14 +203,14 @@ export class Overlay {
     // Keep it on screen.
     const tx = Math.min(x + 14, this.width - w - 2);
     const ty = Math.min(y + 18, this.height - h - 2);
-    g.fillStyle = '#ffffe6';
-    g.strokeStyle = '#8a8a7a';
+    g.fillStyle = view.tooltipBg;
+    g.strokeStyle = view.tooltipBorder;
     g.lineWidth = 1;
     g.beginPath();
     g.roundRect(tx + 0.5, ty + 0.5, w, h, 3);
     g.fill();
     g.stroke();
-    g.fillStyle = '#222';
+    g.fillStyle = view.tooltipText;
     g.textBaseline = 'middle';
     g.fillText(text, tx + padX + 0.5, ty + h / 2 + 0.5);
     g.restore();
