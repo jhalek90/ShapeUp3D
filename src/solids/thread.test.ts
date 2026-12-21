@@ -348,3 +348,20 @@ describe('add_thread agent tool', () => {
     expect(HANDLERS.add_thread!.access).toBe('edit');
   });
 });
+
+describe('typed thread options', () => {
+  it('reads sizes and options from the Measurements box', async () => {
+    const { parseThreadInput } = await import('../tools/ThreadTool');
+    expect(parseThreadInput('M10x1.25, 0.15c, 12L, 0.5ch, lh', 'mm')).toEqual({
+      size: { nominal: 10, pitch: 1.25 },
+      clearance: 0.15,
+      length: 12,
+      chamfer: 0.5,
+      hand: 'left',
+    });
+    expect(parseThreadInput('M8 full rh 1ro 48s', 'mm')).toEqual({ size: { nominal: 8, pitch: 1.25 }, length: null, hand: 'right', runout: 1, segments: 48 });
+    expect(parseThreadInput('auto', 'mm')).toEqual({ size: null });
+    expect(parseThreadInput('M7', 'mm')).toMatch(/pitch/);
+    expect(parseThreadInput('banana', 'mm')).toMatch(/isn't understood/);
+  });
+});
