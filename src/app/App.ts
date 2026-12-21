@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { Vec3 } from '../core/math';
-import { Model } from '../core/Model';
+import { LockedError, Model } from '../core/Model';
 import { explode, instanceBounds, makeGroup } from '../core/groups';
+import { makeUnique } from '../core/outliner';
 import { flipAlong, type MirrorAxis } from '../core/mirror';
 import { eraseEdges, eraseFaces } from '../core/ops';
 import { getMaterial } from '../core/materials';
 import { paintFaces, paintInstances } from '../core/paint';
 import { PaintBucketTool, PaintSettings } from '../tools/PaintBucketTool';
 import { PaintPanel } from './PaintPanel';
+import { OutlinerPanel } from './OutlinerPanel';
 import { ForeignCache, type ForeignGeometry } from '../core/scene';
 import { InferenceEngine, viewFromCamera } from '../inference/InferenceEngine';
 import { Arc3Tool, PieTool } from '../tools/Arc3Tool';
@@ -78,6 +80,7 @@ export class App {
   readonly solids: SolidController;
   readonly inspector: InspectorController;
   readonly print: PrintController;
+  readonly outliner: OutlinerPanel;
   /** Agent access (MCP bridge); null only in builds made with VITE_AGENT_BRIDGE=0. */
   readonly agent: AgentAccess | null = null;
 
@@ -177,6 +180,27 @@ export class App {
     const paintPanel = new PaintPanel(byId('viewport'), this.paint, this.model, () => this.paintSelection(), () => this.tools.activate('select'));
     this.tools.onChange((tool) => paintPanel.show(tool.id === 'paint'));
     new InputRouter(this.viewport, this.tools);
+    this.outliner = new OutlinerPanel(byId('workspace'), byId('viewport'), {
+      model: this.model,
+      selection: this.selection,
+      setStatus: (text) => this.statusBar.setHint(text),
+      cancelTool: () => this.tools.cancel(),
+      makeGroup: (kind) => this.makeGroup(kind),
+      explodeSelection: () => this.explodeSelection(),
+    });
+    // An operation refused because it would change a locked group (from a menu or shortcut):
+    // the model is already restored; say why instead of failing silently.
+    const locked = (err: unknown) => {
+      if (!(err instanceof LockedError)) return false;
+      this.statusBar.setHint(err.message);
+      return true;
+    };
+    window.addEventListener('error', (e) => {
+      if (locked(e.error)) e.preventDefault();
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      if (locked(e.reason)) e.preventDefault();
+    });
 
     this.shortcuts = {
       Space: () => this.tools.activate('select'),
@@ -233,6 +257,7 @@ export class App {
       'Ctrl+Z': () => this.undo(),
       'Ctrl+Y': () => this.redo(),
       'Ctrl+Shift+Z': () => this.redo(),
+      F2: () => this.outliner.renameCurrent(),
     };
 
     this.statusBar.onSubmit = (text) => this.enterMeasurement(text);
@@ -341,6 +366,18 @@ export class App {
       for (const inst of instances) explode(model, m, inst);
     });
     this.selection.clear();
+  }
+
+  /** Make Unique: the selected component copies each get their own definition. */
+  makeUniqueSelection(): void {
+    const comps = this.selection.instances.filter((i) => this.model.definitions.get(i.definition)?.kind === 'component');
+    if (comps.length === 0) {
+      this.statusBar.setHint('Select a component copy to make it unique.');
+      return;
+    }
+    this.tools.cancel();
+    const made = this.model.transact('Make Unique', (_m, model) => comps.map((i) => makeUnique(model, i)).filter((d) => d).length, { scope: 'all', allowLocked: true });
+    this.statusBar.setHint(made ? `Made ${made} cop${made === 1 ? 'y' : 'ies'} unique: editing ${made === 1 ? 'it' : 'them'} no longer changes the others.` : 'Already unique: no other copies share this definition.');
   }
 
   /** Flip Along: mirrors the selection in place along an axis through its centre. */
@@ -493,7 +530,7 @@ export class App {
 
   selectAll(): void {
     const m = this.model.active;
-    this.selection.set([...m.faces.values(), ...[...m.edges.values()].filter((e) => !e.hidden), ...m.instances.values()]);
+    this.selection.set([...m.faces.values(), ...[...m.edges.values()].filter((e) => !e.hidden), ...[...m.instances.values()].filter((i) => !i.hidden)]);
   }
 
   undo(): void {
@@ -563,6 +600,7 @@ export class App {
         { label: 'Make Group', shortcut: 'Ctrl+G', run: () => this.makeGroup('group') },
         { label: 'Make Component', shortcut: 'G', run: () => this.makeGroup('component') },
         { label: 'Explode', run: () => this.explodeSelection() },
+        { label: 'Make Unique', run: () => this.makeUniqueSelection() },
         { separator: true },
         { label: 'Flip Along Red', shortcut: 'Alt+X', run: () => this.flipSelection('x', 'world') },
         { label: 'Flip Along Green', shortcut: 'Alt+Y', run: () => this.flipSelection('y', 'world') },
@@ -620,6 +658,17 @@ export class App {
       ],
       'left',
     );
+    const windowMenu = new Menu(
+      'Window',
+      [
+        { label: 'Outliner', run: () => this.outliner.setOpen(!this.outliner.isOpen), checked: () => this.outliner.isOpen },
+        { label: 'Rename Group/Component', shortcut: 'F2', run: () => this.outliner.renameCurrent() },
+        { separator: true },
+        { label: 'Dock Outliner Left', run: () => this.outliner.setSide('left'), checked: () => this.outliner.side === 'left' },
+        { label: 'Dock Outliner Right', run: () => this.outliner.setSide('right'), checked: () => this.outliner.side === 'right' },
+      ],
+      'left',
+    );
     const fileMenu = new Menu(
       'File',
       [
@@ -639,6 +688,7 @@ export class App {
       { type: 'menu', menu: editMenu },
       { type: 'menu', menu: toolsMenu },
       { type: 'menu', menu: printMenu },
+      { type: 'menu', menu: windowMenu },
       ...(this.agent ? [{ type: 'menu' as const, menu: new Menu('Agent', this.agent.menuItems(), 'left') }] : []),
       { type: 'separator' },
       { type: 'tool', id: 'select' },

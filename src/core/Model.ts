@@ -48,7 +48,15 @@ export interface TransactOptions {
    * definitions it creates). 'all': it may change any mesh (e.g. Delete Guides).
    */
   scope?: 'active' | 'all';
+  /**
+   * Allow changing locked instances. Only for operations that change nothing a lock
+   * protects (renaming, hiding, locking, Make Unique).
+   */
+  allowLocked?: boolean;
 }
+
+/** Thrown (and the model restored) when an operation would change a locked group/component. */
+export class LockedError extends Error {}
 
 /**
  * The document: geometry (the root mesh plus group/component definitions), the
@@ -120,11 +128,14 @@ export class Model {
     return def;
   }
 
-  /** Opens a group/component (an instance in the active mesh) for editing. */
-  enter(instanceId: number): void {
+  /**
+   * Opens a group/component (an instance in the active mesh) for editing. Returns
+   * false if it can't be opened (missing, already open, or locked).
+   */
+  enter(instanceId: number): boolean {
     const inst = this.active.instances.get(instanceId);
     const def = inst && this.definitions.get(inst.definition);
-    if (!inst || !def || def.frame) return;
+    if (!inst || !def || def.frame || inst.locked) return false;
     this.endPreview();
     this.touch(def.mesh);
     this._epoch++;
@@ -132,6 +143,7 @@ export class Model {
     def.frame = inst.transform;
     this.path.push(instanceId);
     this.changed();
+    return true;
   }
 
   /** Closes the innermost open group. Returns false if already at the top level. */
@@ -174,19 +186,24 @@ export class Model {
    * Visits every mesh in the model with the transform taking its stored
    * coordinates to world coordinates, and the chain of instances leading to it.
    */
-  traverse(visit: (mesh: Mesh, toWorld: Transform, path: readonly Instance[]) => void): void {
-    const walk = (mesh: Mesh, toWorld: Transform, path: Instance[]) => {
+  traverse(visit: (mesh: Mesh, toWorld: Transform, path: readonly Instance[]) => void, options: { includeHidden?: boolean } = {}): void {
+    // Hidden instances are skipped (not drawn, snapped to or exported), except the ones
+    // on the edit path: the group being edited always shows.
+    const editPath = this.path;
+    const walk = (mesh: Mesh, toWorld: Transform, path: Instance[], onEditPath: boolean) => {
       visit(mesh, toWorld, path);
       for (const inst of mesh.instances.values()) {
         const def = this.definitions.get(inst.definition);
         if (!def || path.some((p) => p.definition === def.id)) continue; // guard against cycles
+        const opened = onEditPath && editPath[path.length] === inst.id;
+        if (inst.hidden && !opened && !options.includeHidden) continue;
         // A definition being edited stores world coordinates: undo its frame first.
         let t = toWorld.multiply(inst.transform);
         if (def.frame) t = t.multiply(def.frame.inverse());
-        walk(def.mesh, t, [...path, inst]);
+        walk(def.mesh, t, [...path, inst], opened);
       }
     };
-    walk(this.mesh, Transform.IDENTITY, []);
+    walk(this.mesh, Transform.IDENTITY, [], true);
   }
 
   // ---- Transactions ----------------------------------------------------------
@@ -202,14 +219,20 @@ export class Model {
     this.touch(this.active);
     if (options.scope === 'all') this.touchAll();
     let result: T;
+    let after: ModelJSON;
     try {
       result = fn(this.active, this);
+      after = this.toJSON();
+      if (!options.allowLocked) {
+        const locked = changedLocked(before, after);
+        if (locked) throw new LockedError(`${locked} is locked. Unlock it in the Outliner to change it.`);
+      }
     } catch (err) {
       this.load(before);
       this.changed();
       throw err;
     }
-    if (!sameContent(before, this.toJSON())) {
+    if (!sameContent(before, after)) {
       this.undoStack.push({ name, state: before });
       if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
       this.redoStack = [];
@@ -273,6 +296,8 @@ export class Model {
       if (options.scope === 'all') this.touchAll();
       try {
         fn(this.active, this);
+        // Locked things don't follow a preview either (the commit would be refused).
+        if (!options.allowLocked && changedLocked(this.previewBase, this.toJSON())) this.load(this.previewBase);
       } catch (err) {
         this.load(this.previewBase);
         console.warn('Preview failed', err);
@@ -407,6 +432,53 @@ export class Model {
 
 export function isModelJSON(x: ModelJSON | MeshJSON): x is ModelJSON {
   return 'root' in x;
+}
+
+/**
+ * The name of a locked group/component that differs between two states (moved,
+ * erased, repainted, regrouped, or its geometry or anything nested in it edited),
+ * or null. Cheap when nothing is locked; unchanged meshes compare by reference.
+ */
+export function changedLocked(a: ModelJSON, b: ModelJSON): string | null {
+  type Row = NonNullable<MeshJSON['instances']>[number];
+  const lockedRows = (m: MeshJSON) => (m.instances ?? []).filter((r) => (r[4] as { locked?: boolean } | undefined)?.locked);
+  const aDefs = new Map(a.definitions.map((d) => [d.id, d]));
+  const bDefs = new Map(b.definitions.map((d) => [d.id, d]));
+  const bMesh = (owner: number | null) => (owner === null ? b.root : bDefs.get(owner)?.mesh);
+  const check = new Set<number>();
+  const nameOf = (defId: number) => aDefs.get(defId)?.name ?? 'A group';
+  const owners: [number | null, MeshJSON][] = [[null, a.root], ...a.definitions.map((d) => [d.id, d.mesh] as [number, MeshJSON])];
+  for (const [owner, mesh] of owners) {
+    const rows = lockedRows(mesh);
+    if (rows.length === 0) continue;
+    const other = bMesh(owner);
+    if (other === mesh) {
+      for (const r of rows) check.add(r[1]);
+      continue;
+    }
+    const byId = new Map<number, Row>((other?.instances ?? []).map((r) => [r[0], r]));
+    for (const r of rows) {
+      const s = byId.get(r[0]);
+      if (!s || s[1] !== r[1] || s[2].join() !== r[2].join() || (s[3] ?? null) !== (r[3] ?? null)) return nameOf(r[1]);
+      check.add(r[1]);
+    }
+  }
+  // The geometry inside locked instances, nested definitions included.
+  const seen = new Set<number>();
+  const strip = (m: MeshJSON) => JSON.stringify([m.vertices, m.edges, m.faces, m.instances, m.curves]);
+  const queue = [...check].map((id) => [id, id] as [number, number]);
+  while (queue.length) {
+    const [id, top] = queue.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const da = aDefs.get(id);
+    const db = bDefs.get(id);
+    if (!da) continue;
+    if (!db || (da.frame?.join() ?? '') !== (db.frame?.join() ?? '')) return nameOf(top);
+    if (da.mesh !== db.mesh && strip(da.mesh) !== strip(db.mesh)) return nameOf(top);
+    for (const r of da.mesh.instances ?? []) queue.push([r[1], top]);
+  }
+  return null;
 }
 
 function sameContent(a: ModelJSON, b: ModelJSON): boolean {

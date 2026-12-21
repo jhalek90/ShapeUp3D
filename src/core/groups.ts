@@ -1,6 +1,6 @@
 import { Transform } from './affine';
 import { Vec3 } from './math';
-import type { Edge, Face, Instance, Mesh, Vertex } from './Mesh';
+import { copyInstanceProps, type Edge, type Face, type Instance, type Mesh, type Vertex } from './Mesh';
 import type { DefinitionKind, Model } from './Model';
 import { copyGeometry } from './transform';
 
@@ -32,7 +32,7 @@ export function makeGroup(
   copyGeometry(mesh, faceSet, edgeSet, (p) => toLocal.apply(p), def.mesh);
   for (const i of insts) {
     const moved = def.mesh.addInstance(i.definition, toLocal.multiply(i.transform));
-    if (i.material) moved.material = i.material;
+    copyInstanceProps(i, moved);
     mesh.instances.delete(i.id);
   }
 
@@ -60,6 +60,7 @@ export function explode(model: Model, mesh: Mesh, instance: Instance): boolean {
   copyGeometry(src, src.faces.values(), src.edges.values(), (p) => t.apply(p), mesh, instance.material);
   for (const inner of src.instances.values()) {
     const placed = mesh.addInstance(inner.definition, t.multiply(inner.transform));
+    copyInstanceProps(inner, placed);
     const material = inner.material ?? instance.material;
     if (material) placed.material = material;
   }
@@ -80,7 +81,8 @@ export function copyInstance(model: Model, mesh: Mesh, instance: Instance, trans
     defId = clone.id;
   }
   const copy = mesh.addInstance(defId, transform.multiply(instance.transform));
-  if (instance.material) copy.material = instance.material;
+  // Copies keep the colour and name; a copy of a locked or hidden instance starts unlocked and shown.
+  copyInstanceProps(instance, copy, { flags: false });
   return copy;
 }
 

@@ -5,11 +5,12 @@ import { FINISHES, getMaterial, parseMaterial, PALETTE, type Finish } from '../c
 import { closestPointOnSegment, closestSegmentSegment, TOL, Vec3, type XYZ } from '../core/math';
 import { flipAlong, mirrorItems } from '../core/mirror';
 import { faceContainsPoint, type Edge, type Face, type Instance, type Mesh } from '../core/Mesh';
-import type { DefinitionKind, Model } from '../core/Model';
+import { LockedError, type DefinitionKind, type Model } from '../core/Model';
 import { drawPolyline, eraseEdges, eraseFaces } from '../core/ops';
 import { rankOrientations, wallThickness, DEFAULT_OVERHANG_ANGLE, DEFAULT_WALL_THRESHOLD } from '../core/printChecks';
 import { contextMaterial, materialUsage, paintFaces, paintInstances } from '../core/paint';
 import { pushPull } from '../core/pushpull';
+import { makeUnique, nodeLabel, outlinerTree, renameDefinition, resolvePath, setHidden, setInstanceName, setLocked, type OutlinerNode } from '../core/outliner';
 import { analyzeMesh, analyzeModel, isWatertight, modelTriangles } from '../core/solid';
 import { writeBinarySTL, type Triangle } from '../core/stl';
 import { triangulateFace } from '../core/triangulate';
@@ -209,6 +210,9 @@ function groupJSON(model: Model, inst: Instance) {
     kind: def?.kind ?? 'group',
     definition: inst.definition,
     material: inst.material ?? null,
+    ...(inst.name ? { instance_name: inst.name } : {}),
+    ...(inst.hidden ? { hidden: true } : {}),
+    ...(inst.locked ? { locked: true } : {}),
     bounds: boxJSON(instanceBounds(model, inst)),
   };
 }
@@ -238,7 +242,7 @@ function solidJSON(mesh: Mesh) {
  * Runs one model change as an undo step and reports what it did: new ids in the
  * current context, counts, mesh.validate() and watertightness.
  */
-function edit<T>(host: AgentHost, tool: string, fn: (mesh: Mesh, model: Model) => T, scope?: 'all'): { result: T; report: Record<string, unknown> } {
+function edit<T>(host: AgentHost, tool: string, fn: (mesh: Mesh, model: Model) => T, scope?: 'all', allowLocked = false): { result: T; report: Record<string, unknown> } {
   const model = host.model;
   host.cancelTool?.();
   const m0 = model.active;
@@ -246,9 +250,10 @@ function edit<T>(host: AgentHost, tool: string, fn: (mesh: Mesh, model: Model) =
   const version = model.version;
   let result: T;
   try {
-    result = model.transact(`Agent: ${tool}`, fn, scope ? { scope } : {});
+    result = model.transact(`Agent: ${tool}`, fn, { ...(scope ? { scope } : {}), ...(allowLocked ? { allowLocked } : {}) });
   } catch (err) {
     if (err instanceof AgentError) throw err;
+    if (err instanceof LockedError) throw new AgentError(err.message.replace('Unlock it in the Outliner', 'Unlock it (set_visibility locked: false)'));
     throw new AgentError(`${tool} failed: ${(err as Error).message}`);
   }
   const m = model.active;
@@ -364,6 +369,9 @@ function getModelSummary(host: AgentHost, a: Args): ToolResult {
       transform: inst.transform.toArray().map(r4),
       mirrored: inst.transform.isMirroring(),
       material: inst.material ?? null,
+      ...(inst.name ? { instance_name: inst.name } : {}),
+      ...(inst.hidden ? { hidden: true } : {}),
+      ...(inst.locked ? { locked: true } : {}),
       faces: mesh.faces.size,
       edges: mesh.edges.size,
       ...solidJSON(mesh),
@@ -671,7 +679,7 @@ function select(host: AgentHost, a: Args): ToolResult {
   const s = host.selection;
   const m = host.model.active;
   if (mode === 'none') s.clear();
-  else if (mode === 'all') s.set([...m.faces.values(), ...[...m.edges.values()].filter((e) => !e.hidden), ...m.instances.values()]);
+  else if (mode === 'all') s.set([...m.faces.values(), ...[...m.edges.values()].filter((e) => !e.hidden), ...[...m.instances.values()].filter((i) => !i.hidden)]);
   else {
     const t = targetsArg(host, { faces: a.faces, edges: a.edges, groups: a.groups }, mode === 'set' ? false : true);
     const items = [...t.faces, ...t.edges, ...t.instances];
@@ -688,6 +696,7 @@ function editContextTool(host: AgentHost, a: Args): ToolResult {
   host.cancelTool?.();
   if (action === 'enter') {
     const inst = instance(host, a.group_id, 'group_id');
+    if (inst.locked) throw new AgentError(`${defName(model, inst)} is locked; unlock it first (set_visibility locked: false).`);
     model.enter(inst.id);
   } else if (action === 'exit') {
     if (!model.exit()) throw new AgentError('Already at the top level.');
@@ -1054,6 +1063,118 @@ function setView(host: AgentHost, a: Args): ToolResult {
   return { data: { message: 'Camera changed.' } };
 }
 
+// ---- Outliner ------------------------------------------------------------------------------
+
+/** A group/component by `path` (instance ids from the top level) or `group_id` (current context). */
+function outlinerTarget(host: AgentHost, a: Args): number[] {
+  if (a.path !== undefined) {
+    const path = intList(a.path, 'path');
+    if (!path.length) throw new AgentError('path is empty: give instance ids from the top level down (see list_outliner).');
+    if (!resolvePath(host.model, path)) throw new AgentError(`There is no group/component at path [${path.join(', ')}] (see list_outliner).`);
+    return path;
+  }
+  if (a.group_id !== undefined) return [...host.model.editPath, instance(host, a.group_id, 'group_id').id];
+  throw new AgentError('Give path (from list_outliner) or group_id (in the current edit context).');
+}
+
+function outlinerJSON(n: OutlinerNode): Record<string, unknown> {
+  return {
+    path: n.path,
+    id: n.id,
+    label: nodeLabel(n),
+    kind: n.kind,
+    definition: n.definition,
+    definition_name: n.definitionName,
+    instance_name: n.name || null,
+    instance_count: n.instanceCount,
+    hidden: n.hidden,
+    locked: n.locked,
+    material: n.material,
+    open: n.open,
+    children: n.children.map(outlinerJSON),
+  };
+}
+
+function listOutliner(host: AgentHost): ToolResult {
+  const tree = outlinerTree(host.model);
+  let count = 0;
+  const walk = (ns: OutlinerNode[]) => ns.forEach((n) => (count++, walk(n.children)));
+  walk(tree);
+  return { data: { count, edit_context: editContext(host.model), tree: tree.map(outlinerJSON) } };
+}
+
+function renameTool(host: AgentHost, a: Args): ToolResult {
+  const path = outlinerTarget(host, a);
+  if (typeof a.name !== 'string') throw new AgentError('name must be a string.');
+  const name = a.name;
+  const what = oneOf(a.target, 'target', ['definition', 'instance'] as const, 'definition');
+  if (what === 'definition' && !name.trim()) throw new AgentError('name cannot be empty.');
+  const { report } = edit(host, 'rename', (_m, model) => {
+    const r = resolvePath(model, path)!;
+    if (what === 'definition') renameDefinition(model, r.definition.id, name);
+    else setInstanceName(r.instance, name);
+  }, 'all', true);
+  const r = resolvePath(host.model, path)!;
+  const copies = host.model.instanceCount(r.definition.id);
+  return done(
+    what === 'definition'
+      ? `Renamed ${r.definition.kind} definition ${r.definition.id} to "${r.definition.name}"${copies > 1 ? ` (all ${copies} copies)` : ''}.`
+      : r.instance.name
+        ? `Named this copy "${r.instance.name}".`
+        : 'Cleared the instance name.',
+    report,
+    { path, definition_name: r.definition.name, instance_name: r.instance.name ?? null },
+  );
+}
+
+function makeUniqueTool(host: AgentHost, a: Args): ToolResult {
+  const path = outlinerTarget(host, a);
+  const r = resolvePath(host.model, path)!;
+  if (r.definition.kind !== 'component') throw new AgentError('Make Unique is for components; groups are always unique.');
+  const { result, report } = edit(host, 'make_unique', (_m, model) => makeUnique(model, resolvePath(model, path)!.instance), 'all', true);
+  if (!result) return done('Already unique: no other copy shares its definition.', report, { path, definition: r.definition.id });
+  return done(`This copy now has its own definition ${result.id} ("${result.name}"); editing it no longer changes the others.`, report, {
+    path,
+    definition: result.id,
+    definition_name: result.name,
+  });
+}
+
+function setVisibility(host: AgentHost, a: Args): ToolResult {
+  const paths: number[][] = [];
+  if (a.paths !== undefined) {
+    if (!Array.isArray(a.paths) || a.paths.length === 0 || a.paths.length > 500) throw new AgentError('paths must be a list of 1 to 500 paths.');
+    for (const [i, p] of a.paths.entries()) paths.push(outlinerTarget(host, { path: p, i }));
+  } else if (a.path !== undefined || a.group_id !== undefined) paths.push(outlinerTarget(host, a));
+  else throw new AgentError('Give path, paths or group_id.');
+  if (a.visible === undefined && a.locked === undefined) throw new AgentError('Give visible and/or locked.');
+  if (a.visible !== undefined && typeof a.visible !== 'boolean') throw new AgentError('visible must be true or false.');
+  if (a.locked !== undefined && typeof a.locked !== 'boolean') throw new AgentError('locked must be true or false.');
+  const model = host.model;
+  // Hiding or locking the open group (or one around it) closes it first, as in the app.
+  if (a.visible === false || a.locked === true) {
+    for (const p of paths) {
+      if (model.editPath.length >= p.length && p.every((id, i) => model.editPath[i] === id)) {
+        host.cancelTool?.();
+        while (model.editPath.length >= p.length) model.exit();
+      }
+    }
+  }
+  const { report } = edit(host, 'set_visibility', (_m, mdl) => {
+    for (const p of paths) {
+      const r = resolvePath(mdl, p)!;
+      if (typeof a.visible === 'boolean') setHidden(r.instance, !a.visible);
+      if (typeof a.locked === 'boolean') setLocked(r.instance, a.locked);
+    }
+  }, 'all', true);
+  if (a.visible === false) {
+    const hidden = new Set(paths.filter((p) => p.slice(0, -1).join('/') === model.editPath.join('/')).map((p) => p.at(-1)!));
+    host.selection.remove(host.selection.instances.filter((i) => hidden.has(i.id)));
+  }
+  const parts = [a.visible === undefined ? '' : a.visible ? 'shown' : 'hidden', a.locked === undefined ? '' : a.locked ? 'locked' : 'unlocked'].filter(Boolean);
+  return done(`${paths.length} group(s)/component(s) ${parts.join(' and ')}.`, report, { paths });
+}
+
 function undo(host: AgentHost): ToolResult {
   host.cancelTool?.();
   const name = host.model.undo();
@@ -1097,6 +1218,10 @@ export const HANDLERS: Record<string, { access: 'read' | 'edit'; run: Handler }>
   add_thread: { access: 'edit', run: threadTool },
   erase: { access: 'edit', run: erase },
   paint: { access: 'edit', run: paint },
+  list_outliner: { access: 'read', run: listOutliner },
+  rename: { access: 'edit', run: renameTool },
+  make_unique: { access: 'edit', run: makeUniqueTool },
+  set_visibility: { access: 'edit', run: setVisibility },
   set_view: { access: 'edit', run: setView },
   undo: { access: 'edit', run: undo },
   redo: { access: 'edit', run: redo },

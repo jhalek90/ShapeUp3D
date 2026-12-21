@@ -102,7 +102,7 @@ export class SelectTool implements Tool {
       if (!inst) return;
       if (extent !== 'single') {
         // Double-click a group/component: open it for editing.
-        model.enter(inst.id);
+        if (!model.enter(inst.id) && inst.locked) this.ctx.setStatus(`${model.definitions.get(inst.definition)?.name ?? 'This group'} is locked. Unlock it in the Outliner to edit it.`);
         return;
       }
       apply(this.ctx, m, [inst]);
@@ -139,6 +139,7 @@ export class SelectTool implements Tool {
     }
     // Groups/components by their bounding box corners.
     for (const inst of mesh.instances.values()) {
+      if (inst.hidden) continue;
       const bb = instanceBounds(this.ctx.model, inst);
       if (!bb) continue;
       const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => screen(new Vec3(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z)));
