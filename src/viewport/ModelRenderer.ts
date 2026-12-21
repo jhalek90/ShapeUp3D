@@ -3,6 +3,7 @@ import type { Transform } from '../core/affine';
 import { instanceBounds } from '../core/groups';
 import { Vec3 } from '../core/math';
 import type { Edge, Face, Instance, Mesh, Vertex } from '../core/Mesh';
+import { getMaterial, hexToInt } from '../core/materials';
 import type { Model } from '../core/Model';
 import { triangulateFace, triangulateFaceVertices } from '../core/triangulate';
 
@@ -20,11 +21,51 @@ const HIGHLIGHT_STYLE: Record<HighlightLayer, { color: number; faceOpacity: numb
 };
 
 interface Highlight {
+  faceMaterial: THREE.MeshBasicMaterial;
   faceIds: Set<number>;
   edgeIds: Set<number>;
   instanceIds: Set<number>;
   faces: THREE.BufferGeometry;
   edges: THREE.BufferGeometry;
+}
+
+/**
+ * Painted faces: the front side shows the material's colour through a per-vertex
+ * colour attribute, so any number of colours costs nothing extra. Triangles are
+ * sorted matte first, then satin, into two draw groups: matte uses the default
+ * (Lambert) shading, satin a Phong material with a soft highlight. The back side
+ * keeps the back colour.
+ */
+const SATIN_SHININESS = 24;
+const SATIN_SPECULAR = 0x303030;
+
+interface Buffers {
+  positions: number[];
+  normals: number[];
+  colors: number[];
+}
+interface LayerData {
+  matte: Buffers;
+  satin: Buffers;
+  edges: number[];
+}
+const newLayerData = (): LayerData => ({
+  matte: { positions: [], normals: [], colors: [] },
+  satin: { positions: [], normals: [], colors: [] },
+  edges: [],
+});
+
+/** Linear-space RGB of a material (or the default front colour), cached. */
+const colourCache = new Map<string | null, [number, number, number]>();
+function linearColour(material: string | null): [number, number, number] {
+  let c = colourCache.get(material);
+  if (!c) {
+    const m = getMaterial(material);
+    const col = new THREE.Color().setHex(m ? hexToInt(m.colour) : FRONT_COLOR);
+    c = [col.r, col.g, col.b];
+    colourCache.set(material, c);
+  }
+  return c;
 }
 
 /** Face and edge buffers for one style (normal, or faded outside the open group). */
@@ -50,19 +91,22 @@ export class ModelRenderer {
     root: THREE.Group,
   ) {
     // Faces are pushed back slightly in depth so edges drawn on them always win.
-    const faceMaterial = (color: number, side: THREE.Side, opacity = 1) =>
-      new THREE.MeshLambertMaterial({
-        color,
-        side,
-        polygonOffset: true,
-        polygonOffsetFactor: 1,
-        polygonOffsetUnits: 1,
-        transparent: opacity < 1,
-        opacity,
-        depthWrite: opacity === 1,
-      });
+    const common = (opacity: number) => ({
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+      transparent: opacity < 1,
+      opacity,
+      depthWrite: opacity === 1,
+    });
+    const faceMaterial = (color: number, side: THREE.Side, opacity = 1) => new THREE.MeshLambertMaterial({ color, side, ...common(opacity) });
     const add = (layer: Layer, opacity: number, name: string) => {
-      const front = new THREE.Mesh(layer.faces, faceMaterial(FRONT_COLOR, THREE.FrontSide, opacity));
+      // Front: [matte, satin] by draw group, coloured per vertex. Back: one material (groups ignored).
+      const frontMaterials = [
+        new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide, ...common(opacity) }),
+        new THREE.MeshPhongMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide, shininess: SATIN_SHININESS, specular: SATIN_SPECULAR, ...common(opacity) }),
+      ];
+      const front = new THREE.Mesh(layer.faces, frontMaterials);
       const back = new THREE.Mesh(layer.faces, faceMaterial(BACK_COLOR, THREE.BackSide, opacity));
       const edges = new THREE.LineSegments(layer.edges, new THREE.LineBasicMaterial({ color: EDGE_COLOR, transparent: opacity < 1, opacity }));
       edges.raycast = () => {}; // picking hits faces; edges are found by the inference engine
@@ -84,12 +128,22 @@ export class ModelRenderer {
         new THREE.MeshBasicMaterial({ color: style.color, transparent: true, opacity: style.faceOpacity, depthWrite: false, side: THREE.DoubleSide }),
       );
       const edgeLines = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: style.color }));
+      // Selected faces get stripes of the highlight blue and white, so the selection
+      // reads on every colour (blue on a blue face, white on a white one).
+      if (layer === 'selection') {
+        faceMesh.material.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <dithering_fragment>',
+            '#include <dithering_fragment>\n  if (mod(floor((gl_FragCoord.x + gl_FragCoord.y) / 4.0), 2.0) < 1.0) gl_FragColor = vec4(1.0, 1.0, 1.0, 0.35);',
+          );
+        };
+      }
       faceMesh.renderOrder = layer === 'selection' ? 2 : 1;
       edgeLines.renderOrder = layer === 'selection' ? 4 : 3;
       faceMesh.raycast = () => {};
       edgeLines.raycast = () => {};
       root.add(faceMesh, edgeLines);
-      this.highlights.set(layer, { faceIds: new Set(), edgeIds: new Set(), instanceIds: new Set(), faces, edges: edgeGeo });
+      this.highlights.set(layer, { faceMaterial: faceMesh.material, faceIds: new Set(), edgeIds: new Set(), instanceIds: new Set(), faces, edges: edgeGeo });
     }
     this.update();
   }
@@ -103,6 +157,16 @@ export class ModelRenderer {
     this.highlightsDirty = true;
   }
 
+  /**
+   * Tints the hover highlight with a colour (the Paint Bucket's preview of the
+   * current colour), or back to the normal hover blue with null.
+   */
+  setHoverColor(hex: string | null): void {
+    const m = this.highlights.get('hover')!.faceMaterial;
+    m.color.set(hex ?? HIGHLIGHT_STYLE.hover.color);
+    m.opacity = hex ? 0.6 : HIGHLIGHT_STYLE.hover.faceOpacity;
+  }
+
   /** Rebuilds GPU buffers if the model changed since the last call. Cheap otherwise. */
   update(): void {
     if (this.model.version === this.builtVersion) {
@@ -112,12 +176,15 @@ export class ModelRenderer {
     this.builtVersion = this.model.version;
     const model = this.model;
     const path = model.editPath;
-    const normal = { positions: [] as number[], normals: [] as number[], edges: [] as number[] };
-    const faded = { positions: [] as number[], normals: [] as number[], edges: [] as number[] };
+    const normal = newLayerData();
+    const faded = newLayerData();
     model.traverse((mesh, toWorld, instances) => {
       // Normal: the open group and anything inside it. Faded: everything else.
       const inside = instances.length >= path.length && path.every((id, i) => instances[i]!.id === id);
-      appendMesh(mesh, toWorld, inside ? normal : faded);
+      // Unpainted faces show the innermost painted group's colour.
+      let inherited: string | null = null;
+      for (let i = instances.length - 1; i >= 0 && !inherited; i--) inherited = instances[i]!.material ?? null;
+      appendMesh(mesh, toWorld, inherited, inside ? normal : faded);
     });
     setBuffers(this.normal, normal);
     setBuffers(this.faded, faded);
@@ -154,7 +221,7 @@ export class ModelRenderer {
   }
 }
 
-function appendMesh(mesh: Mesh, t: Transform, out: { positions: number[]; normals: number[]; edges: number[] }): void {
+function appendMesh(mesh: Mesh, t: Transform, inherited: string | null, out: LayerData): void {
   const identity = t.isIdentity();
   const pos = (p: Vec3) => (identity ? p : t.apply(p));
   const smooth = new SmoothNormals();
@@ -162,13 +229,17 @@ function appendMesh(mesh: Mesh, t: Transform, out: { positions: number[]; normal
   // so reverse them to keep front faces in front (normals are mirrored by applyDir).
   const flip = !identity && t.isMirroring();
   for (const face of mesh.faces.values()) {
+    const material = face.material ?? inherited;
+    const buf = getMaterial(material)?.finish === 'satin' ? out.satin : out.matte;
+    const [r, g, b] = linearColour(material);
     for (const tri of triangulateFaceVertices(face)) {
       if (flip) tri.reverse();
       for (const v of tri) {
         const p = pos(v.pos);
         const n = identity ? smooth.at(face, v) : t.applyDir(smooth.at(face, v)).normalize();
-        out.positions.push(p.x, p.y, p.z);
-        out.normals.push(n.x, n.y, n.z);
+        buf.positions.push(p.x, p.y, p.z);
+        buf.normals.push(n.x, n.y, n.z);
+        buf.colors.push(r, g, b);
       }
     }
   }
@@ -180,9 +251,22 @@ function appendMesh(mesh: Mesh, t: Transform, out: { positions: number[]; normal
   }
 }
 
-function setBuffers(layer: Layer, data: { positions: number[]; normals: number[]; edges: number[] }): void {
-  layer.faces.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
-  layer.faces.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
+function setBuffers(layer: Layer, data: LayerData): void {
+  const join = (key: keyof Buffers) => {
+    const a = data.matte[key];
+    const b = data.satin[key];
+    const out = new Float32Array(a.length + b.length);
+    out.set(a);
+    out.set(b, a.length);
+    return new THREE.BufferAttribute(out, 3);
+  };
+  layer.faces.setAttribute('position', join('positions'));
+  layer.faces.setAttribute('normal', join('normals'));
+  layer.faces.setAttribute('color', join('colors'));
+  const matteCount = data.matte.positions.length / 3;
+  layer.faces.clearGroups();
+  layer.faces.addGroup(0, matteCount, 0);
+  layer.faces.addGroup(matteCount, data.satin.positions.length / 3, 1);
   layer.faces.computeBoundingBox();
   layer.faces.computeBoundingSphere();
   layer.edges.setAttribute('position', new THREE.Float32BufferAttribute(data.edges, 3));

@@ -16,6 +16,7 @@ import {
   type Sections,
 } from '../core/followme';
 import { buildFromTriangles } from '../core/importMesh';
+import { capturePaint, paintTriangles } from '../core/paintTransfer';
 import { TOL, Vec3 } from '../core/math';
 import { Mesh, type Edge, type Face, type Vertex } from '../core/Mesh';
 import { analyzeMesh, isWatertight } from '../core/solid';
@@ -124,6 +125,8 @@ export function followMe(api: ManifoldToplevel | null, mesh: Mesh, profileFaceId
   }
   if (action === 'added') {
     mesh.removeFace(face);
+    // A new sweep takes the profile face's colour.
+    if (face.material) for (const f of sweep.faces.values()) f.material = face.material;
     copyGeometry(sweep, sweep.faces.values(), [], (p) => p, mesh);
   } else {
     if (!api) throw new Error('The solid modeling engine is not loaded yet.');
@@ -141,7 +144,10 @@ export function followMe(api: ManifoldToplevel | null, mesh: Mesh, profileFaceId
     const tris = booleanMeshTriangles(api, action === 'cut' ? 'subtract' : 'union', bodies, cutter);
     const result = new Mesh();
     if (tris.length) {
-      buildFromTriangles(result, tris);
+      // Colours: the solid's faces keep theirs; the sweep's new faces take the profile
+      // face's colour if it has one, else their neighbours'.
+      const paint = [...bodies.flatMap((m) => capturePaint(m.faces.values())), ...capturePaint(cutter.faces.values(), { inherited: face.material, weak: true })];
+      buildFromTriangles(result, tris, 1, paintTriangles(tris, paint));
       markSmooth(result, solid.smoothSegments);
       for (const m of bodies) keepSmooth(result, m);
       const check = analyzeMesh(result);

@@ -148,7 +148,7 @@ export function foldFace(mesh: Mesh, f: Face): void {
     const fresh = tri.map((v, j) => !mesh.edgeBetween(v, tri[(j + 1) % 3]!));
     const tn = tri[1]!.pos.sub(tri[0]!.pos).cross(tri[2]!.pos.sub(tri[0]!.pos));
     if (tn.length() < 1e-12) continue;
-    mesh.addFace(tri, [], tn.dot(n) >= 0 ? tn : tn.negate());
+    mesh.addFace(tri, [], tn.dot(n) >= 0 ? tn : tn.negate()).material = f.material;
     tri.forEach((v, j) => {
       if (!fresh[j]) return;
       const e = mesh.edgeBetween(v, tri[(j + 1) % 3]!)!;
@@ -160,10 +160,10 @@ export function foldFace(mesh: Mesh, f: Face): void {
 
 /**
  * Copies faces and edges through `map` (a rigid transform), into the same mesh or
- * into `target`. Copies weld to whatever geometry they land on, like SketchUp's
+ * into `target`, with their colours (`unpainted`: the colour for faces without one). Copies weld to whatever geometry they land on, like SketchUp's
  * loose geometry.
  */
-export function copyGeometry(mesh: Mesh, faces: Iterable<Face>, edges: Iterable<Edge>, map: PointMap, target: Mesh = mesh): void {
+export function copyGeometry(mesh: Mesh, faces: Iterable<Face>, edges: Iterable<Edge>, map: PointMap, target: Mesh = mesh, unpainted?: string): void {
   const faceList = [...faces];
   const edgeSet = new Set(edges);
   for (const f of faceList) for (const e of mesh.faceEdges(f)) edgeSet.add(e);
@@ -180,7 +180,7 @@ export function copyGeometry(mesh: Mesh, faces: Iterable<Face>, edges: Iterable<
     }
     return c;
   };
-  const faceData = faceList.map((f) => ({ outer: [...f.outer], holes: f.holes.map((h) => [...h]), normal: f.normal, anchor: f.outer[0]!.pos }));
+  const faceData = faceList.map((f) => ({ outer: [...f.outer], holes: f.holes.map((h) => [...h]), normal: f.normal, anchor: f.outer[0]!.pos, material: f.material }));
 
   const copies = new Map<Vertex, Vertex>();
   const dup = (v: Vertex) => {
@@ -205,7 +205,7 @@ export function copyGeometry(mesh: Mesh, faces: Iterable<Face>, edges: Iterable<
   for (const f of faceData) {
     const normal = map(f.anchor.add(f.normal)).sub(map(f.anchor)).normalize();
     try {
-      target.addFace(f.outer.map(dup), f.holes.map((h) => h.map(dup)), normal);
+      target.addFace(f.outer.map(dup), f.holes.map((h) => h.map(dup)), normal).material = f.material ?? unpainted ?? null;
     } catch {
       // The copy collapsed (e.g. welded onto itself); skip it.
     }

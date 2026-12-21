@@ -1,6 +1,7 @@
 import {
   closestSegmentSegment,
   distanceToLine,
+  newellNormal,
   Plane,
   PlaneProjector,
   pointInPolygon2D,
@@ -170,6 +171,8 @@ export interface CoverShape {
   normal: Vec3;
   outer: Vec3[];
   holes: Vec3[][];
+  /** Material for faces made from this shape (a face keeps its colour when split or extended). */
+  material?: string | null;
 }
 
 /** Updates faces in every plane the given edges could bound a face in. */
@@ -243,9 +246,15 @@ export function rebuildPlane(mesh: Mesh, plane: Plane, options: RebuildOptions =
   const regions = edges.length >= 3 ? findRegions(pts, edges.map((e) => [e.v0.id, e.v1.id] as const)) : [];
 
   const to2D = (loop: readonly XYZ[]) => loop.map((p) => proj.to2D(p));
-  const faceCovers = [...faces].map((f) => ({ normal: f.normal, outer: to2D(f.outer.map((v) => v.pos)), holes: f.holes.map((h) => to2D(h.map((v) => v.pos))) }));
-  const covers = [...faceCovers, ...extraCovers.map((s) => ({ normal: s.normal, outer: to2D(s.outer), holes: s.holes.map(to2D) }))];
-  const cuts = cutShapes.map((s) => ({ normal: s.normal, outer: to2D(s.outer), holes: s.holes.map(to2D) }));
+  const faceCovers = [...faces].map((f) => ({
+    normal: f.normal,
+    outer: to2D(f.outer.map((v) => v.pos)),
+    holes: f.holes.map((h) => to2D(h.map((v) => v.pos))),
+    material: f.material,
+  }));
+  const shape2D = (s: CoverShape) => ({ normal: s.normal, outer: to2D(s.outer), holes: s.holes.map(to2D), material: s.material ?? null });
+  const covers = [...faceCovers, ...extraCovers.map(shape2D)];
+  const cuts = cutShapes.map(shape2D);
   const inside = (p: Vec2, c: { outer: Vec2[]; holes: Vec2[][] }) =>
     pointInPolygon2D(p, c.outer) && !c.holes.some((h) => pointInPolygon2D(p, h));
 
@@ -253,7 +262,7 @@ export function rebuildPlane(mesh: Mesh, plane: Plane, options: RebuildOptions =
   const byBoundary = new Map<string, Face>();
   for (const f of faces) byBoundary.set(boundaryKey(mesh.faceEdges(f)), f);
   const keep = new Set<Face>();
-  const create: { outer: Vertex[]; holes: Vertex[][]; normal: Vec3 }[] = [];
+  const create: { outer: Vertex[]; holes: Vertex[][]; normal: Vec3; material?: string | null }[] = [];
 
   for (const r of regions) {
     const outer = r.outer.map(vert);
@@ -265,7 +274,7 @@ export function rebuildPlane(mesh: Mesh, plane: Plane, options: RebuildOptions =
     const cut = cuts.find((c) => inside(sample, c));
     if (cut) {
       // Overlapping an existing face: both cancel. Overlapping nothing: the cut's face.
-      if (!faceCovers.some((c) => inside(sample, c))) create.push({ outer, holes, normal: cut.normal });
+      if (!faceCovers.some((c) => inside(sample, c))) create.push({ outer, holes, normal: cut.normal, material: cut.material });
       continue;
     }
     const same = byBoundary.get(boundaryKey([outer, ...holes].flatMap((l) => loopEdges(mesh, l))));
@@ -275,7 +284,8 @@ export function rebuildPlane(mesh: Mesh, plane: Plane, options: RebuildOptions =
     }
     const cover = covers.find((c) => inside(sample, c));
     if (cover) {
-      create.push({ outer, holes, normal: cover.normal });
+      // A region inside an existing face (split by new edges) keeps that face's colour.
+      create.push({ outer, holes, normal: cover.normal, material: cover.material });
     } else {
       // An empty region becomes a face when a newly drawn edge outlines it, unless
       // every edge around it already borders two faces (e.g. the mouth of a hole
@@ -288,7 +298,10 @@ export function rebuildPlane(mesh: Mesh, plane: Plane, options: RebuildOptions =
   }
 
   for (const f of faces) if (!keep.has(f)) mesh.removeFace(f);
-  for (const c of create) mesh.addFace(c.outer, c.holes, c.normal);
+  for (const c of create) {
+    const f = mesh.addFace(c.outer, c.holes, c.normal);
+    if (c.material) f.material = c.material;
+  }
 }
 
 function loopEdges(mesh: Mesh, loop: readonly Vertex[]): Edge[] {
@@ -363,10 +376,13 @@ export function eraseEdges(mesh: Mesh, edges: Iterable<Edge>): void {
     const [f, g, ...rest] = [...e.faces];
     if (f && g && rest.length === 0 && f.plane.coincides(g.plane) && f.normal.dot(g.normal) > 0) {
       const plane = f.plane;
+      // The merged face takes the colour of the larger of the two.
+      const material = faceArea(f) >= faceArea(g) ? f.material : g.material;
       const shapes = [f, g].map((x) => ({
         normal: x.normal,
         outer: x.outer.map((v) => v.pos),
         holes: x.holes.map((h) => h.map((v) => v.pos)),
+        material,
       }));
       mesh.removeEdge(e);
       rebuildPlane(mesh, plane, { covers: shapes });
@@ -375,6 +391,12 @@ export function eraseEdges(mesh: Mesh, edges: Iterable<Edge>): void {
     }
   }
   for (const v of ends) if (mesh.vertices.has(v.id)) mesh.healVertex(v);
+}
+
+/** Area of a face (outer loop minus holes). */
+export function faceArea(f: Face): number {
+  const loopArea = (loop: readonly Vertex[]) => Math.abs(newellNormal(loop.map((v) => v.pos)).dot(f.normal)) / 2;
+  return loopArea(f.outer) - f.holes.reduce((s, h) => s + loopArea(h), 0);
 }
 
 /** Erases faces only; their edges stay. */

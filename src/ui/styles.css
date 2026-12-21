@@ -451,3 +451,118 @@ body {
 #agent-log li.error {
   color: #b91c1c;
 }
+
+/* Colours panel (Paint Bucket): floats over the top-left of the view. */
+#viewport .paint-panel {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 236px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#viewport .paint-panel[hidden] {
+  display: none;
+}
+.paint-panel .pp-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.paint-panel .pp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.paint-panel .pp-close {
+  border: none;
+  background: none;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--muted);
+}
+.paint-panel .pp-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+}
+.paint-panel .pp-swatch {
+  display: inline-block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  border-radius: 3px;
+  background: var(--swatch);
+  cursor: pointer;
+}
+.paint-panel .pp-swatch.pp-satin {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 55%), var(--swatch);
+}
+.paint-panel .pp-swatch.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.paint-panel .pp-current {
+  width: 22px;
+  flex: none;
+}
+.paint-panel .pp-current.pp-none,
+.paint-panel .pp-clear {
+  background: repeating-linear-gradient(45deg, #fff 0 4px, #e3e5e8 4px 8px);
+}
+.paint-panel .pp-row {
+  display: flex;
+  gap: 3px;
+}
+.paint-panel .pp-toggle,
+.paint-panel .pp-wide,
+.paint-panel .pp-used-item {
+  flex: 1;
+  font: inherit;
+  padding: 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: #fff;
+  cursor: pointer;
+}
+.paint-panel .pp-toggle.active {
+  border-color: var(--accent);
+  background: #e3ecfb;
+}
+.paint-panel .pp-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.paint-panel .pp-used {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.paint-panel .pp-used-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  color: var(--text);
+  border-color: transparent;
+  background: none;
+}
+.paint-panel .pp-mini {
+  width: 14px;
+  flex: none;
+}

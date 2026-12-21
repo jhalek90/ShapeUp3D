@@ -428,6 +428,18 @@ export class InferenceEngine {
     return instance !== undefined ? { instance, point: hit.point } : { outside: true, point: hit.point };
   }
 
+  /**
+   * The colour shown by the face under the cursor (for the eyedropper), anywhere in
+   * the model: undefined if there's no face, null for the default. For a face of
+   * the active mesh, only its own material (the caller adds the open group's).
+   */
+  sampleColour(q: Pick<InferenceQuery, 'ray'>): { material: string | null; active: boolean } | undefined {
+    const hit = this.raycastFaces(Vec3.from(q.ray.origin), Vec3.from(q.ray.direction).normalize());
+    if (!hit) return undefined;
+    if (this.isActive(hit.face)) return { material: hit.face.material, active: true };
+    return { material: hit.face.material ?? this.partOf(hit.face)?.inherited ?? null, active: false };
+  }
+
   /** Screen position (viewport pixels) of a world point, or null if behind the camera. */
   screen(p: Vec3): { x: number; y: number } | null {
     return this.view.project(p);

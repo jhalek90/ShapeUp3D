@@ -1,5 +1,6 @@
 import { faceComponents, isClosedComponent } from '../core/followme';
 import { buildFromTriangles } from '../core/importMesh';
+import { capturePaint, paintTriangles } from '../core/paintTransfer';
 import { TOL, Vec3 } from '../core/math';
 import { Mesh, type Edge, type Face, type Vertex } from '../core/Mesh';
 import { analyzeMesh, isWatertight } from '../core/solid';
@@ -509,7 +510,8 @@ export function addThread(api: ManifoldToplevel, mesh: Mesh, wall: CylinderWall,
     for (const m of new Set(owned)) m.delete();
   }
   const out = new Mesh();
-  if (tris.length) buildFromTriangles(out, tris);
+  // Colours: faces keep theirs; the thread flanks take their neighbours'.
+  if (tris.length) buildFromTriangles(out, tris, 1, paintTriangles(tris, capturePaint(comp)));
   const check = analyzeMesh(out);
   if (out.faces.size === 0 || !isWatertight(check) || out.validate().length > 0 || check.volume <= 0) {
     throw new Error(`The threaded result couldn't be rebuilt as a clean solid (details finer than ${TOL} mm?). Nothing was changed.`);
