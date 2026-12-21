@@ -124,6 +124,11 @@ For a hosted copy of the app, users run the bridge on their own machine instead:
 - `T` Tape Measure: measure; from an edge leaves a parallel guide, from a point a guide point; Ctrl = measure only.
 - Protractor (toolbar): click a center and a baseline, then click or type an angle for an angled guide line.
 - Groups: select, `Ctrl+G` (group) or `G` (component). Double-click to edit inside, `Esc` or click outside to close. Edit → Explode.
+- Window → Outliner: the tree of groups and components beside the view (⇄ docks it left or right). Click a row
+  to select (Ctrl add, Shift range), double-click to edit inside, `F2` to rename (a component's definition, so
+  every copy follows), the eye to hide, the padlock to lock (no moving, erasing, painting or editing), and drag a
+  row onto a group to move it inside. Below the tree: instance name, copy count, Make Unique (this copy gets
+  its own definition, so editing it no longer changes the others), Explode, Make Group / Component.
 - Solid tools (Tools menu): `U` Union, `B` Subtract, `I` Intersect. Click the first group/component, then the
   second (Subtract cuts the second out of the first). Union and Intersect also work at once on two or more
   selected groups. The result is a new group named after the first; tap Ctrl (or Tools → Keep Originals) to

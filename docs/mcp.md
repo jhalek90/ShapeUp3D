@@ -204,6 +204,7 @@ group; ids inside it are its own. Ids stay stable within a session, through undo
 | `get_selection` | read | selected faces (area, normal, centroid, material), edges (length, endpoints), groups (material, bounds, solid); counts |
 | `get_geometry` | read | paged vertices + faces (material, vertex-id loops) of the context or a group, world mm; `inherited_material`; `truncated`/`next_offset` |
 | `list_palette` | read | the 32 colours (id, name, hex), finishes, how material ids are formed |
+| `list_outliner` | read | the group/component tree with `path`, names, copy counts, hidden/locked, open |
 | `measure` | read | distance/angle between points, vertices, edges, faces (or the two selected things) |
 | `screenshot` | read | PNG of the viewport, optionally from a standard view zoomed to extents/selection; camera restored after |
 | `get_printability` | read | per-part watertight/volume; optional wall-thickness and overhang (best of 6 orientations) |
@@ -220,6 +221,9 @@ group; ids inside it are its own. Ids stay stable within a session, through undo
 | `add_thread` | edit | ISO metric thread in a round hole (internal) or on a boss/rod (external): size `M10` / `M10x1.25`, hand, clearance (default 0.2), length, start, chamfer, runout |
 | `erase` | edit | faces, edges, groups |
 | `paint` | edit | colour faces and groups/components (or the selection) with a palette colour and finish, or clear it |
+| `rename` | edit | rename a definition (every copy) or name one instance (`target: "instance"`) |
+| `make_unique` | edit | give one component copy its own definition |
+| `set_visibility` | edit | show/hide and lock/unlock groups/components |
 | `set_view` | edit | the user's camera: standard view, projection, zoom |
 | `undo`, `redo` | edit | the app's own history |
 
@@ -227,6 +231,14 @@ Edit results include `message`, `changed`, `undo_name`, `created` (new face/edge
 (id, normal, area), `removed` counts, `counts`, `valid` (plus `problems`), the context's `watertight` and
 `volume`, and `new_groups` with their solid status. Bad requests (unknown ids, bad coordinates, a boolean
 on a non-solid) come back as plain error text, and the model is unchanged.
+
+The outliner tools address nested groups by `path`, the instance ids from the top level down as
+`list_outliner` returns them (ids are only unique within one group), or by `group_id` in the current edit
+context. `rename`, `make_unique` and `set_visibility` work on locked items; any other edit that would move,
+erase, paint, explode or change the geometry of a locked group/component is refused with a plain message
+(`... is locked. Unlock it (set_visibility locked: false) ...`), and `edit_context` won't open one. Hidden
+groups are left out of drawing, snapping, `export_stl` and printability, but `list_outliner` and
+`get_model_summary` still list them (`hidden: true`).
 
 `add_thread` picks the wall from `faces` (any wall face), `edges` (a rim edge: the thread starts at that end),
 else the selection, else the only round hole/boss in the context. Its undo step is `Agent: Thread M10x1.5`,

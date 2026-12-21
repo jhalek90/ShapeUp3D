@@ -262,7 +262,7 @@ Measurements box wired to the parser. Deploy instructions.
   definitions are dropped.
 - Fix: axes pointing at the viewer (blue in Top view) no longer capture the cursor.
 - Mirrored placements (negative determinant) came with the Mirror tool (M10).
-- Not yet: outliner panel, component naming/browser, Make Unique.
+- Outliner, component naming and Make Unique came later (M10, below).
 
 ### M7 — STL import/export ✅
 - **Export** (File → Export STL…, Ctrl+E): binary or ASCII, mm or inches, whole
@@ -397,7 +397,7 @@ Measurements box wired to the parser. Deploy instructions.
   the wall estimate is per-sample; results still have no colours/materials.
 
 ### M10 — Polish
-- Dimensions and text labels, tags (layers), outliner.
+- Dimensions and text labels, tags (layers). Outliner ✅ (see below).
 - Face styles: shaded, X-ray, hidden line, back-edges.
 - 3MF and OBJ export. Colours ✅ (see below); 3MF export with colours is next.
 - Fillet/chamfer helpers ✅ (see below).
@@ -647,6 +647,33 @@ Measurements box wired to the parser. Deploy instructions.
 - Agent: `paint`, `list_palette`; materials in `get_selection`, `get_model_summary`, `get_geometry`.
 - 3MF prep: `io/materialsForExport.ts` (per-object welded triangles + per-triangle material index +
   basematerials list); mapping and slicer notes in docs/3mf-colours.md.
+
+#### Outliner and components ✅
+- **Outliner** (Window → Outliner; `app/OutlinerPanel.ts`, tree logic in `core/outliner.ts`): docked beside the
+  view (right by default, ⇄ or the Window menu docks it left; open/side remembered in localStorage, closed by
+  default). Tree of groups/components with expand/collapse; the Model row closes open groups. Click selects
+  (Ctrl toggles, Shift adds a sibling range); clicking a nested row opens its parent group first, because the
+  Selection only holds the edit context's entities. Tree and view share the one Selection, so they stay in sync.
+  Double-click opens for editing; **F2** (anywhere) renames inline; eye = hide, padlock = lock; drag a row onto
+  another to move it into that group, onto Model to move it out (keeps its world position; refuses cycles).
+- Labels as in SketchUp: a group shows its name; a component `instance name <Definition>` with `×N` copies.
+  Renaming renames the **definition** (every copy follows); the details strip below the tree also edits the
+  instance name, and has Make Unique, Explode, Make Group, Make Component. Edit menu has Make Unique too.
+- **Make Unique**: the copy gets a copy of the definition named `Name #2`; on the copy that's open for editing
+  the new definition takes over the open (world-coordinate) geometry. Groups are always unique already.
+- **Hidden** instances are skipped by `Model.traverse` (drawing, snapping, picking, STL/3MF, printability) unless
+  `includeHidden` (Outliner, colour legend) or on the edit path (an open group always shows). Box/Select All skip them.
+- **Locked** instances: `Model.transact` compares every locked instance (placement, colour, existence) and its
+  geometry, nested definitions included, before and after; a change throws `LockedError` and restores the model
+  (previews just don't move it). So every tool, menu and agent edit is covered without per-tool checks; the tool
+  manager and a window error handler show the message. Locked groups can't be opened. Rename/hide/lock/Make
+  Unique pass `allowLocked`. Editing another copy of a component that has a locked copy is refused too.
+- File format 4: instance rows may end with `[material or null, { name, hidden, locked }]` (only when set);
+  1–3 open unchanged; malformed attributes are dropped on load.
+- Agent: `list_outliner` (read), `rename`, `make_unique`, `set_visibility` (edit); nested items by `path`
+  (instance ids from the top). Summary/selection report `instance_name`, `hidden`, `locked`.
+- Not yet: Outliner filter/search, keyboard navigation of the tree, multi-row drag, hide/lock of loose
+  geometry (tags/layers), SketchUp's "Hide rest of model" while editing.
 
 ## Deployment (VPS)
 

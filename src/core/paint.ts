@@ -89,7 +89,7 @@ export function materialUsage(model: Model): MaterialUsage[] {
   const at = (m: string | null) => usage.get(m) ?? usage.set(m, { material: m, faces: 0, instances: 0 }).get(m)!;
   // Only meshes placed in the model (not definitions left over from deleted groups), each once.
   const meshes = new Set<Mesh>();
-  model.traverse((mesh) => meshes.add(mesh));
+  model.traverse((mesh) => meshes.add(mesh), { includeHidden: true });
   for (const mesh of meshes) {
     for (const f of mesh.faces.values()) if (f.material) at(f.material).faces++;
     for (const i of mesh.instances.values()) if (i.material) at(i.material).instances++;
