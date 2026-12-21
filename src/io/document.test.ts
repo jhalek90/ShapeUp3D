@@ -69,7 +69,7 @@ describe('document format', () => {
   });
 
   it('rejects files from a newer version', () => {
-    const text = serializeDocument(new Model().toDocumentJSON(), mm).replace('"version":2', '"version":99');
+    const text = serializeDocument(new Model().toDocumentJSON(), mm).replace('"version":3', '"version":99');
     expect(() => parseDocument(text)).toThrow(/newer version/);
   });
 

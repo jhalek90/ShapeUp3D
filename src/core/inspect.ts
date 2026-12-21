@@ -356,7 +356,7 @@ function flattenFace(mesh: Mesh, f: Face): void {
   for (const t of tris) {
     const n = newellNormal(t.map((v) => v.pos));
     if (n.length() < TOL * TOL) continue;
-    mesh.addFace(t, [], n.dot(f.normal) >= 0 ? n : n.negate());
+    mesh.addFace(t, [], n.dot(f.normal) >= 0 ? n : n.negate()).material = f.material;
   }
   for (const e of mesh.edges.values()) {
     if (!before.has(e)) {

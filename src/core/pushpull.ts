@@ -49,7 +49,7 @@ export function pushPull(mesh: Mesh, face: Face, distance: number, opts: PushPul
     transformVertices(mesh, moved, (p) => p.add(D));
     // Deepening a pocket down onto the far side of the solid punches through.
     if (mesh.faces.has(face.id)) {
-      const shape: CoverShape = { normal: face.normal, outer: face.outer.map((v) => v.pos), holes: face.holes.map((h) => h.map((v) => v.pos)) };
+      const shape: CoverShape = { normal: face.normal, outer: face.outer.map((v) => v.pos), holes: face.holes.map((h) => h.map((v) => v.pos)), material: face.material };
       const plane = face.plane;
       if (landsOnOpposingFace(mesh, face, plane, shape)) {
         mesh.removeFace(face);
@@ -78,7 +78,9 @@ export function pushPull(mesh: Mesh, face: Face, distance: number, opts: PushPul
   const capNormal = dir.scale(flip);
   const capLoops = loops.map((l) => l.map((p) => p.add(D)));
   const capPlane = Plane.fromPointNormal(capLoops[0]![0]!, capNormal);
-  const cap: CoverShape = { normal: capNormal, outer: capLoops[0]!, holes: capLoops.slice(1) };
+  // The cap and the new side faces take the pushed face's colour.
+  const material = face.material;
+  const cap: CoverShape = { normal: capNormal, outer: capLoops[0]!, holes: capLoops.slice(1), material };
   const punches = landsOnOpposingFace(mesh, face, capPlane, cap);
   (punches ? group(capPlane).cuts : group(capPlane).covers).push(cap);
 
@@ -90,7 +92,7 @@ export function pushPull(mesh: Mesh, face: Face, distance: number, opts: PushPul
       const b = loop[(i + 1) % loop.length]!;
       baseSegments.push([a, b]);
       const normal = dir.cross(b.sub(a).normalize()).scale(sideSign);
-      const shape: CoverShape = { normal, outer: [a, b, b.add(D), a.add(D)], holes: [] };
+      const shape: CoverShape = { normal, outer: [a, b, b.add(D), a.add(D)], holes: [], material };
       const plane = Plane.fromPointNormal(a, normal);
       // A neighbouring face in this plane that the side face would lie on top of gets cut instead.
       const overlaps = neighboursInPlane(face, a, b, plane).some((g) => interiorSide(g, a, b).dot(dir) > 0);
@@ -299,5 +301,6 @@ function onSegment(e: Edge, a: Vec3, b: Vec3): boolean {
 /** Two coplanar faces facing the same way meet along this edge. */
 function isMergeable(e: Edge): boolean {
   const [f, g, ...rest] = [...e.faces];
-  return !!f && !!g && rest.length === 0 && f.plane.coincides(g.plane) && f.normal.dot(g.normal) > 0;
+  // Differently coloured faces stay separate: the colour boundary is kept as an edge.
+  return !!f && !!g && rest.length === 0 && f.plane.coincides(g.plane) && f.normal.dot(g.normal) > 0 && f.material === g.material;
 }

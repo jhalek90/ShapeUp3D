@@ -3,6 +3,7 @@ import { buildFromTriangles } from '../core/importMesh';
 import { TOL, Vec3 } from '../core/math';
 import type { Instance, Mesh, Vertex } from '../core/Mesh';
 import type { Model } from '../core/Model';
+import { capturePaint, paintTriangles, type PaintPatch } from '../core/paintTransfer';
 import { analyzeMesh, isWatertight } from '../core/solid';
 import type { Triangle } from '../core/stl';
 import { triangulateFaceVertices } from '../core/triangulate';
@@ -36,6 +37,8 @@ export interface BodyPart {
   mesh: Mesh;
   name: string;
   toWorld: Transform;
+  /** Colour its unpainted faces show: the innermost painted instance's (null = none). */
+  inherited?: string | null;
 }
 
 /**
@@ -45,15 +48,16 @@ export interface BodyPart {
  */
 export function bodyParts(model: Model, inst: Instance): BodyPart[] {
   const out: BodyPart[] = [];
-  const walk = (i: Instance, parent: Transform, seen: readonly number[]) => {
+  const walk = (i: Instance, parent: Transform, seen: readonly number[], outer: string | null) => {
     const def = model.definitions.get(i.definition);
     if (!def || seen.includes(def.id)) return;
     let t = parent.multiply(i.transform);
     if (def.frame) t = t.multiply(def.frame.inverse());
-    out.push({ mesh: def.mesh, name: def.name, toWorld: t });
-    for (const inner of def.mesh.instances.values()) walk(inner, t, [...seen, def.id]);
+    const inherited = i.material ?? outer;
+    out.push({ mesh: def.mesh, name: def.name, toWorld: t, inherited });
+    for (const inner of def.mesh.instances.values()) walk(inner, t, [...seen, def.id], inherited);
   };
-  walk(inst, Transform.IDENTITY, []);
+  walk(inst, Transform.IDENTITY, [], null);
   return out;
 }
 
@@ -185,19 +189,25 @@ export function solidOperation(
     });
     const names = instances.map((i) => bodyName(model, i));
     const [a, b] = bodies as [Manifold, Manifold];
+    // Colours: result faces keep their operand's colour (the first operand wins where
+    // faces coincide). A cutter's own colour shows on the walls it cuts only if it is
+    // painted; an unpainted cutter's cut walls take the target's colour instead.
+    const paintOf = (i: number, weak: boolean) => parts[i]!.flatMap((p) => paintOfPart(p, weak));
+    const all = () => parts.flatMap((_, i) => paintOf(i, false));
+    const without = (keepIdx: number) => [...paintOf(keepIdx, false), ...parts.flatMap((_, i) => (i === keepIdx ? [] : paintOf(i, true)))];
 
     // Each output: the kernel result and the name of its new group.
-    const outputs: { result: Manifold; name: string; outerOnly?: boolean }[] =
-      op === 'union' ? [{ result: keep(api.Manifold.union(bodies)), name: names[0]! }]
-      : op === 'intersect' ? [{ result: keep(api.Manifold.intersection(bodies)), name: names[0]! }]
-      : op === 'subtract' ? [{ result: keep(a.subtract(bodies.length === 2 ? b : keep(api.Manifold.union(bodies.slice(1))))), name: names[0]! }]
-      : op === 'trim' ? [{ result: keep(b.subtract(a)), name: names[1]! }]
+    const outputs: { result: Manifold; name: string; outerOnly?: boolean; paint: () => PaintPatch[] }[] =
+      op === 'union' ? [{ result: keep(api.Manifold.union(bodies)), name: names[0]!, paint: all }]
+      : op === 'intersect' ? [{ result: keep(api.Manifold.intersection(bodies)), name: names[0]!, paint: all }]
+      : op === 'subtract' ? [{ result: keep(a.subtract(bodies.length === 2 ? b : keep(api.Manifold.union(bodies.slice(1))))), name: names[0]!, paint: () => without(0) }]
+      : op === 'trim' ? [{ result: keep(b.subtract(a)), name: names[1]!, paint: () => without(1) }]
       : op === 'split' ? [
-          { result: keep(a.subtract(b)), name: names[0]! },
-          { result: keep(b.subtract(a)), name: names[1]! },
-          { result: keep(a.intersect(b)), name: `${names[0]} ∩ ${names[1]}` },
+          { result: keep(a.subtract(b)), name: names[0]!, paint: () => without(0) },
+          { result: keep(b.subtract(a)), name: names[1]!, paint: () => without(1) },
+          { result: keep(a.intersect(b)), name: `${names[0]} ∩ ${names[1]}`, paint: all },
         ]
-      : [{ result: bodies.length === 1 ? a : keep(api.Manifold.union(bodies)), name: names[0]!, outerOnly: true }]; // prettier-ignore
+      : [{ result: bodies.length === 1 ? a : keep(api.Manifold.union(bodies)), name: names[0]!, outerOnly: true, paint: all }]; // prettier-ignore
 
     const created: Instance[] = [];
     let volume = 0;
@@ -210,7 +220,7 @@ export function solidOperation(
       if (out.outerOnly) tris = outerShellTriangles(m.vertProperties, m.numProp, m.triVerts);
       if (tris.length === 0) continue;
       volume += tris.reduce((s, [p, q, r]) => s + p.dot(q.cross(r)) / 6, 0);
-      created.push(addResultGroup(model, mesh, tris, out.name, name));
+      created.push(addResultGroup(model, mesh, tris, out.name, name, out.paint()));
     }
     if (created.length === 0) return { instances: [], volume: 0 };
     if (!options.keepOriginals) {
@@ -250,14 +260,14 @@ export function booleanMeshTriangles(api: ManifoldToplevel, op: BooleanOp, a: re
 }
 
 /** Builds triangles into a new group placed at their low corner (as Make Group does); throws if it isn't a clean solid. */
-export function addResultGroup(model: Model, mesh: Mesh, tris: Triangle[], name: string, opName: string): Instance {
+export function addResultGroup(model: Model, mesh: Mesh, tris: Triangle[], name: string, opName: string, paint: readonly PaintPatch[] = []): Instance {
   const corner = tris.reduce(
     (c, t) => t.reduce((m, p) => new Vec3(Math.min(m.x, p.x), Math.min(m.y, p.y), Math.min(m.z, p.z)), c),
     new Vec3(Infinity, Infinity, Infinity),
   );
   const local = tris.map((t) => t.map((p) => p.sub(corner)) as Triangle);
   const def = model.addDefinition('group', name);
-  buildFromTriangles(def.mesh, local);
+  buildFromTriangles(def.mesh, local, 1, paintTriangles(tris, paint));
   const check = analyzeMesh(def.mesh);
   if (!isWatertight(check) || def.mesh.validate().length > 0) {
     throw new Error(`The ${opName} result couldn't be rebuilt as a clean solid (details finer than ${TOL} mm?). Nothing was changed.`);
@@ -314,6 +324,11 @@ function pointInside(p: Vec3, tris: readonly Triangle[]): boolean {
     if (e2.dot(q) / det > 0) hits++;
   }
   return hits % 2 === 1;
+}
+
+/** A body part's faces (world coordinates, effective colours) for colour transfer. */
+export function paintOfPart(part: BodyPart, weak = false): PaintPatch[] {
+  return capturePaint(part.mesh.faces.values(), { toWorld: part.toWorld, inherited: part.inherited ?? null, weak });
 }
 
 /** A plain mesh (already in the wanted coordinates) as a Manifold; throws a readable error if it's not a clean solid. */

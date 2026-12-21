@@ -1,4 +1,5 @@
 import { Mesh, type MeshJSON } from '../core/Mesh';
+import { isKnownMaterial } from '../core/materials';
 import { isModelJSON, type ModelJSON } from '../core/Model';
 import { LENGTH_UNITS, type LengthFormat } from '../units/length';
 
@@ -6,8 +7,11 @@ import { LENGTH_UNITS, type LengthFormat } from '../units/length';
 
 export const FILE_EXTENSION = '.su3d';
 export const FILE_FORMAT = 'shapeup3d';
-/** 1: geometry only. 2: groups and components (definitions + instances). */
-export const FILE_VERSION = 2;
+/**
+ * 1: geometry only. 2: groups and components (definitions + instances).
+ * 3: colours (a material id as an optional last element of face and instance rows).
+ */
+export const FILE_VERSION = 3;
 
 export interface CameraState {
   position: [number, number, number];
@@ -22,6 +26,8 @@ export interface DocumentJSON {
   units: LengthFormat;
   model: ModelJSON;
   camera?: CameraState;
+  /** Things worth telling the user after opening (not saved). */
+  warnings?: string[];
 }
 
 export function serializeDocument(model: ModelJSON, units: LengthFormat, camera?: CameraState): string {
@@ -47,6 +53,20 @@ export function parseDocument(text: string): DocumentJSON {
   const m: ModelJSON = isModelJSON(raw) ? raw : { root: raw, definitions: [], nextDefinitionId: 1, editPath: [] };
   if (!Array.isArray(m.definitions) || typeof m.nextDefinitionId !== 'number') throw new Error('This model file is damaged (missing groups).');
   m.editPath = [];
+  // Colours the palette doesn't know (e.g. from a newer palette) fall back to the default.
+  let unknown = 0;
+  for (const mesh of [m.root, ...m.definitions.map((d) => d.mesh)]) {
+    for (const row of [...(mesh?.faces ?? []), ...(mesh?.instances ?? [])] as unknown[][]) {
+      const last = row[row.length - 1];
+      if ((row.length === 5 && Array.isArray(row[1])) || (row.length === 4 && !Array.isArray(row[1]))) {
+        if (typeof last !== 'string' || !isKnownMaterial(last)) {
+          row.pop();
+          unknown++;
+        }
+      }
+    }
+  }
+  const warnings = unknown ? [`${unknown} colour${unknown === 1 ? '' : 's'} in this file ${unknown === 1 ? 'is' : 'are'} unknown and show${unknown === 1 ? 's' : ''} as the default.`] : [];
   // Load every mesh into a scratch copy to make sure it's consistent before touching the real model.
   const definitionIds = new Set(m.definitions.map((d) => d.id));
   for (const [what, mesh] of [['model', m.root] as const, ...m.definitions.map((d) => [d.name, d.mesh] as const)]) {
@@ -70,7 +90,7 @@ export function parseDocument(text: string): DocumentJSON {
     doc.units && LENGTH_UNITS.includes(doc.units.unit) && Number.isInteger(doc.units.precision)
       ? { unit: doc.units.unit, precision: doc.units.precision }
       : { unit: 'mm', precision: 2 };
-  return { format: FILE_FORMAT, version: doc.version, units, model: m, camera: isCamera(doc.camera) ? doc.camera : undefined };
+  return { format: FILE_FORMAT, version: doc.version, units, model: m, camera: isCamera(doc.camera) ? doc.camera : undefined, warnings };
 }
 
 function isCamera(c: unknown): c is CameraState {
