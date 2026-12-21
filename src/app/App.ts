@@ -45,7 +45,7 @@ import { PrintController } from './PrintController';
 import { SolidController } from './SolidController';
 import { StlController } from './StlController';
 import { Selection } from './Selection';
-import { AgentAccess, agentAccessAvailable } from '../agent/AgentAccess';
+import { AgentAccess } from '../agent/AgentAccess';
 import type { AgentHost, StandardViewName, ZoomMode } from '../agent/handlers';
 
 const APP_VERSION = '0.0.1';
@@ -81,7 +81,8 @@ export class App {
       guides.update();
     });
     this.selection.onChange(() => renderer.setHighlight('selection', this.selection.faces, this.selection.edges, this.selection.instances));
-    if (agentAccessAvailable()) this.agent = new AgentAccess(this.agentHost(), byId('statusbar'), (text) => this.statusBar.setHint(text));
+    // Written out (not a helper call) so production builds drop the agent code entirely.
+    if (import.meta.env.DEV || import.meta.env.VITE_AGENT_BRIDGE === '1') this.agent = new AgentAccess(this.agentHost(), byId('statusbar'), (text) => this.statusBar.setHint(text));
     const overlay = new Overlay(byId('viewport'), this.camera);
     this.viewport.afterRender.push(() => {
       overlay.begin();

@@ -5,15 +5,11 @@ import type { LogEntry } from './protocol';
 
 // Agent access: the Off / Read only / Read + edit switch (remembered in localStorage,
 // default Off), the status-bar indicator, the Agent log panel and Stop agent. The
-// bridge code itself is loaded only when access is switched on.
+// bridge code itself is loaded only when access is switched on. Dev builds only, unless
+// built with VITE_AGENT_BRIDGE=1 (see App).
 
 const STORAGE_KEY = 'shapeup3d.agentAccess';
 const LABELS: Record<AccessMode, string> = { off: 'Off', read: 'Read only', edit: 'Read + edit' };
-
-/** Agent access exists in dev builds, and in production only when built with VITE_AGENT_BRIDGE=1. */
-export function agentAccessAvailable(): boolean {
-  return import.meta.env.DEV || import.meta.env.VITE_AGENT_BRIDGE === '1';
-}
 
 export class AgentAccess {
   private mode: AccessMode = 'off';
