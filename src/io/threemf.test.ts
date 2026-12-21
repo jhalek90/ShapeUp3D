@@ -195,20 +195,31 @@ describe('3MF export', () => {
     expect(parts.map((p) => Math.round(volume(p)))).toEqual([1000, 1000, 125, 1000, 125]);
   });
 
-  it('round-trips colours: what we parse back is what was exported, triangle by triangle', () => {
+  it.each(['colorgroup', 'basematerials'] as const)('round-trips colours (%s): what we parse back is what was exported, triangle by triangle', (colours) => {
     const data = modelExportData(scene());
-    const parsed = parse3MFModel(write3MFModel(data));
+    const xml = write3MFModel(data, { colours });
+    const parsed = parse3MFModel(xml);
     const back = flatten3MF(parsed)
       .flatMap((b) => b.parts)
       .map((p) => p.props.map((k) => (k ? materialForProperty(parsed.properties.get(k)!) : null)));
     expect(back).toEqual(exportedIds(data));
+    // Triangles point at the colour group (id 2) by default, else at the named base materials (id 1).
+    const pid = colours === 'colorgroup' ? '2' : '1';
+    expect(flatten3MF(parsed).flatMap((b) => b.parts).flatMap((p) => p.props).every((k) => k?.startsWith(`${pid}:`))).toBe(true);
+    if (colours === 'colorgroup') {
+      expect(xml).toContain('xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02"');
+      expect(xml).toContain('<m:colorgroup id="2">');
+      // Satin survives through the parallel named group.
+      expect(parsed.properties.get(`2:${data.materials.findIndex((m) => m.id === 'yellow:satin')}`)!.name).toBe('Yellow (satin)');
+    } else {
+      expect(xml).not.toContain('colorgroup');
+    }
     // The nested group's top is red; its other faces are unpainted (Outer's blue is Outer's only).
     const inner = back[2]!;
     expect(inner.filter((c) => c === 'red')).toHaveLength(2);
     expect(inner.filter((c) => c === null)).toHaveLength(10);
     expect(back[1]!.every((c) => c === 'blue')).toBe(true);
     // Only triangles that differ from their object's main colour carry pid/p1.
-    const xml = write3MFModel(data);
     const innerObject = xml.split('<object').find((s) => s.includes('name="Inner &amp; &lt;top&gt;"'))!;
     expect(innerObject.match(/ p1="/g)).toHaveLength(2);
   });

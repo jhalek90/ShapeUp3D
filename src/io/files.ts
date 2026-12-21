@@ -37,6 +37,7 @@ export interface FileTypeInfo {
 
 export const MODEL_FILE: FileTypeInfo = { description: 'ShapeUp3d model', mime: 'application/json', extensions: [FILE_EXTENSION] };
 export const STL_FILE: FileTypeInfo = { description: 'STL file', mime: 'model/stl', extensions: ['.stl'] };
+export const THREEMF_FILE: FileTypeInfo = { description: '3MF file', mime: 'model/3mf', extensions: ['.3mf'] };
 
 /** Lets the user pick a file to open. Resolves to null if they cancel. */
 export async function pickFile(type: FileTypeInfo = MODEL_FILE): Promise<PickedFile | null> {

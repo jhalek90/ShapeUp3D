@@ -8,13 +8,17 @@ import { materialsForExport, type ExportMaterial, type MaterialsForExport } from
 import { readZip, writeZip } from './zip';
 
 // 3MF export (and import of 3MF files, ours first): an OPC zip with
-// [Content_Types].xml, _rels/.rels and 3D/3dmodel.model. Colours are core-spec
-// <basematerials> (one entry per colour × finish in use; the finish is in the name,
-// "Red (satin)") with the object's pid/pindex as its main colour and pid/p1 on the
-// triangles that differ. Geometry is in world millimetres, so build items have no
-// transforms. See docs/3mf-colours.md.
+// [Content_Types].xml, _rels/.rels and 3D/3dmodel.model. Colours: one entry per
+// colour × finish in use, with the object's pid/pindex as its main colour and
+// pid/p1 on the triangles that differ. By default triangles point into a Materials
+// extension <m:colorgroup> (what Bambu Studio / OrcaSlicer read), with a parallel
+// core <basematerials> group that keeps the names ("Red (satin)") but isn't
+// referenced; option 'basematerials' points triangles at the named group instead.
+// Geometry is in world millimetres, so build items have no transforms.
+// See docs/3mf-colours.md.
 
 export const CORE_NS = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
+export const MATERIAL_NS = 'http://schemas.microsoft.com/3dmanufacturing/material/2015/02';
 const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const MODEL_REL = 'http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel';
@@ -26,7 +30,14 @@ export const DEFAULT_EXPORT_COLOR = '#f4f4f2';
 export interface Write3MFOptions {
   /** Stored as the model's Title metadata. */
   title?: string;
+  /**
+   * What triangles' colours point at: a Materials extension colour group (default;
+   * read by Bambu Studio and OrcaSlicer) or the core base materials (named).
+   */
+  colours?: ColourMode;
 }
+
+export type ColourMode = 'colorgroup' | 'basematerials';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
@@ -47,18 +58,27 @@ function num(x: number): string {
 export function write3MFModel(data: MaterialsForExport, options: Write3MFOptions = {}): string {
   const plainOnly = data.materials.every((m) => m.id === 'default');
   const materials: ExportMaterial[] = plainOnly ? [] : data.materials;
+  const group = materials.length > 0 && (options.colours ?? 'colorgroup') === 'colorgroup';
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
-  out.push(`<model unit="millimeter" xml:lang="en-US" xmlns="${CORE_NS}">`);
+  out.push(`<model unit="millimeter" xml:lang="en-US" xmlns="${CORE_NS}"${group ? ` xmlns:m="${MATERIAL_NS}"` : ''}>`);
   if (options.title) out.push(` <metadata name="Title">${esc(options.title)}</metadata>`);
   out.push(' <metadata name="Application">ShapeUp3d</metadata>');
   out.push(' <resources>');
   let nextId = 1;
-  const pid = materials.length ? nextId++ : 0;
-  if (pid) {
+  let pid = 0;
+  if (materials.length) {
+    pid = nextId++;
     out.push(`  <basematerials id="${pid}">`);
     for (const m of materials) out.push(`   <base name="${esc(m.name)}" displaycolor="${m.displayColor}"/>`);
     out.push('  </basematerials>');
+  }
+  if (group) {
+    // Same entries in the same order; the triangles use this one.
+    pid = nextId++;
+    out.push(`  <m:colorgroup id="${pid}">`);
+    for (const m of materials) out.push(`   <m:color color="${m.displayColor}"/>`);
+    out.push('  </m:colorgroup>');
   }
 
   // Bodies in order: objects with the same instanceId (or loose geometry) together.
@@ -239,7 +259,8 @@ export function parse3MFModel(xml: string): Parsed3MF {
   const src = xml.replace(/<!--[\s\S]*?-->/g, '');
   const result: Parsed3MF = { unit: 'millimeter', scale: 1, metadata: {}, properties: new Map(), objects: new Map(), build: [] };
   let object: Parsed3MFObject | null = null;
-  let group: { id: string; n: number } | null = null;
+  let group: { id: string; n: number; kind: string } | null = null;
+  const groups: { id: string; n: number; kind: string }[] = [];
   let metaName: string | null = null;
   let metaStart = 0;
   const tag = /<(\/?)([\w:.-]+)([^>]*?)(\/?)>/g;
@@ -270,7 +291,7 @@ export function parse3MFModel(xml: string): Parsed3MF {
         break;
       case 'basematerials':
       case 'colorgroup':
-        if (!selfClosing) group = { id: a.id ?? '', n: 0 };
+        if (!selfClosing) groups.push((group = { id: a.id ?? '', n: 0, kind: name }));
         break;
       case 'base':
         if (group) result.properties.set(`${group.id}:${group.n++}`, { name: a.name ?? '', color: a.displaycolor ?? '#FFFFFF' });
@@ -305,6 +326,14 @@ export function parse3MFModel(xml: string): Parsed3MF {
         result.build.push({ objectId: a.objectid ?? '', transform: matrix(a.transform) });
         break;
     }
+  }
+  // A colour group written alongside a base material group with the same colours
+  // (our files) takes the names from it, so finishes survive the round trip.
+  const colours = (g: { id: string; n: number }) => Array.from({ length: g.n }, (_, i) => result.properties.get(`${g.id}:${i}`)!);
+  for (const cg of groups.filter((g) => g.kind === 'colorgroup')) {
+    const entries = colours(cg);
+    const named = groups.find((g) => g.kind === 'basematerials' && g.n === cg.n && colours(g).every((b, i) => b.color.toUpperCase() === entries[i]!.color.toUpperCase()));
+    if (named) colours(named).forEach((b, i) => (entries[i]!.name = b.name));
   }
   return result;
 }
