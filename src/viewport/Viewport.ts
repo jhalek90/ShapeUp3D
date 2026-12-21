@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { CameraController } from './CameraController';
 import { clipSegmentInFront } from './clip';
+import type { Navigator } from './Navigator';
+import type { CursorHit } from './pivot';
+import type { ViewportWidget } from './ViewCube';
 
 // SketchUp convention: Z is up. Red = X, green = Y, blue = Z. Model units are mm.
 
@@ -12,6 +15,7 @@ const MAX_GROUND_PICK = 50;
 
 export class Viewport {
   readonly renderer: THREE.WebGLRenderer;
+  readonly container: HTMLElement;
   readonly scene = new THREE.Scene();
   /** Everything belonging to the model goes here; it's what picking and Zoom Extents see. */
   readonly modelRoot = new THREE.Group();
@@ -19,8 +23,11 @@ export class Viewport {
   readonly beforeRender: (() => void)[] = [];
   /** Called every frame after the scene is drawn (e.g. 2D overlays). */
   readonly afterRender: (() => void)[] = [];
+  /** Widgets over the view (the view cube) that get a mouse press before the tools, where hit. */
+  readonly widgets: ViewportWidget[] = [];
+  /** Orbit/pan/zoom with the pivot rules; set by the app. */
+  navigator!: Navigator;
 
-  private readonly container: HTMLElement;
   private readonly resizeObserver: ResizeObserver;
   private readonly raycaster = new THREE.Raycaster();
   private readonly axisLines: { line: THREE.Line; end: THREE.Vector3 }[] = [];
@@ -74,18 +81,26 @@ export class Viewport {
    * navigation has something sensible to pivot on even over empty sky.
    */
   pick(ndc: THREE.Vector2): THREE.Vector3 {
+    const hit = this.pickHit(ndc);
+    if (hit) return hit.point;
+    this.raycaster.setFromCamera(ndc, this.camera.camera);
+    return this.camera.pointAtDepth(this.raycaster.ray, this.camera.distance);
+  }
+
+  /** Model geometry under the cursor, else the ground plane (not too far off), else null. */
+  pickHit(ndc: THREE.Vector2): CursorHit | null {
     const cam = this.camera;
     this.raycaster.setFromCamera(ndc, cam.camera);
     const hit = this.raycaster.intersectObject(this.modelRoot, true)[0];
-    if (hit) return hit.point.clone();
+    if (hit) return { point: hit.point.clone(), kind: 'geometry' };
 
     const ground = this.raycaster.ray.intersectPlane(GROUND, new THREE.Vector3());
     if (ground) {
       const depth = cam.depthOf(ground);
       const inFront = cam.projection === 'parallel' || depth > 0;
-      if (inFront && Math.abs(depth) < cam.distance * MAX_GROUND_PICK) return ground;
+      if (inFront && Math.abs(depth) < cam.distance * MAX_GROUND_PICK) return { point: ground, kind: 'ground' };
     }
-    return cam.pointAtDepth(this.raycaster.ray, cam.distance);
+    return null;
   }
 
   /** Bounds for Zoom Extents: the model, or the grid when the model is empty. */

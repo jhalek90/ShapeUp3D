@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { NavDrag } from '../viewport/navigation';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
 
 /** Shared left-drag behaviour for the Orbit, Pan and Zoom tools. */
@@ -11,7 +10,6 @@ abstract class NavigationTool implements Tool {
   protected abstract readonly status: string;
 
   protected ctx!: ToolContext;
-  private drag: NavDrag | null = null;
 
   activate(ctx: ToolContext): void {
     this.ctx = ctx;
@@ -21,12 +19,13 @@ abstract class NavigationTool implements Tool {
 
   pointerDown(e: ToolPointerEvent): void {
     if (e.button !== 0) return;
-    this.drag = new NavDrag(this.ctx.camera, e.x, e.y, this.ctx.viewport.pick(e.ndc));
+    // Same pivot rules (and pivot marker) as the middle button.
+    this.ctx.viewport.navigator.beginDrag(e.x, e.y, e.ndc, this.mode(e));
     this.ctx.setCursor(this.dragCursor);
   }
 
   pointerMove(e: ToolPointerEvent): void {
-    this.drag?.move(e.x, e.y, this.mode(e));
+    this.ctx.viewport.navigator.move(e.x, e.y, this.mode(e));
   }
 
   pointerUp(e: ToolPointerEvent): void {
@@ -35,7 +34,7 @@ abstract class NavigationTool implements Tool {
   }
 
   cancel(): void {
-    this.drag = null;
+    this.ctx.viewport.navigator.endDrag();
     this.ctx.setCursor(this.cursor);
   }
 
@@ -51,7 +50,7 @@ export class OrbitTool extends NavigationTool {
   readonly name = 'Orbit';
   readonly shortcut = 'O';
   protected readonly cursor = 'grab';
-  protected readonly status = 'Drag to orbit around the point under the cursor. Shift = Pan.';
+  protected readonly status = 'Drag to orbit (pivot: see Camera > Orbit Around). Shift = Pan. Alt+middle-click sets the pivot.';
 
   protected override get dragCursor(): string {
     return 'grabbing';

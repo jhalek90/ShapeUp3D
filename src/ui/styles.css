@@ -153,6 +153,34 @@ body {
   pointer-events: none;
 }
 
+/* The orientation cube. InputRouter hit-tests it, so clicks beside the cube reach the tools. */
+#viewport canvas.view-cube {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  pointer-events: none;
+}
+
+/* "Find your model" hint: small, non-blocking, bottom-left of the view. */
+#viewport .find-model {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: #3a2a00;
+  background: #fff4cc;
+  border: 1px solid #e0b84a;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+}
+
+#viewport .find-model[hidden] {
+  display: none;
+}
+
 #statusbar {
   display: flex;
   align-items: center;

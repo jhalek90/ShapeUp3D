@@ -1,6 +1,6 @@
 import type { ToolPointerEvent } from '../tools/Tool';
 import type { ToolManager } from '../tools/ToolManager';
-import { NavDrag, wheelZoom } from './navigation';
+import type { ViewportWidget } from './ViewCube';
 import type { Viewport } from './Viewport';
 
 const MIDDLE = 1;
@@ -10,13 +10,16 @@ const DOUBLE_CLICK_PX = 6;
 /**
  * Routes mouse input on the viewport. The middle button and wheel always
  * navigate (so they work mid-operation in any tool); left and right go to the
- * active tool.
+ * active tool, except presses on a widget (the view cube), which it keeps.
  *
  * Uses mouse events rather than pointer events because pointer events don't fire
  * pointerdown for a second button pressed while another is held.
  */
 export class InputRouter {
-  private nav: NavDrag | null = null;
+  /** A widget that took the current press; it gets the moves and the release. */
+  private widget: ViewportWidget | null = null;
+  /** A middle-button drag is in progress (the Orbit/Pan/Zoom tools' left drags go through the tool). */
+  private middleNav = false;
   /** Buttons pressed on the canvas whose release the tool should see. */
   private toolButtons = new Set<number>();
   private lastMiddleDown = { time: -Infinity, x: 0, y: 0 };
@@ -54,18 +57,31 @@ export class InputRouter {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 
     const { x, y, ndc } = this.viewport.toViewport(e.clientX, e.clientY);
+    const nav = this.viewport.navigator;
     if (e.button === MIDDLE) {
       e.preventDefault(); // stop Windows auto-scroll
       const last = this.lastMiddleDown;
       if (e.timeStamp - last.time < DOUBLE_CLICK_MS && Math.hypot(x - last.x, y - last.y) < DOUBLE_CLICK_PX) {
-        // Double-click the wheel: center the view on the point under the cursor.
+        // Double-click the wheel: pivot on the geometry under the cursor and centre the view on it
+        // (over empty space: back to the "Orbit around" rule).
         this.lastMiddleDown.time = -Infinity;
-        this.nav = null;
-        this.viewport.camera.centerOn(this.viewport.pick(ndc));
+        this.middleNav = false;
+        nav.endDrag();
+        const pivot = nav.setPivotAt(ndc);
+        if (pivot) this.viewport.camera.centerOn(pivot);
         return;
       }
       this.lastMiddleDown = { time: e.timeStamp, x, y };
-      this.nav = new NavDrag(this.viewport.camera, x, y, this.viewport.pick(ndc));
+      // Alt+middle: set the pivot here, then orbit around it if the mouse moves.
+      if (e.altKey) nav.setPivotAt(ndc);
+      nav.beginDrag(x, y, ndc, e.shiftKey ? 'pan' : 'orbit');
+      this.middleNav = true;
+      return;
+    }
+    const widget = this.viewport.widgets.find((w) => w.hitTest(x, y));
+    if (widget && e.button === 0 && this.toolButtons.size === 0) {
+      this.widget = widget;
+      widget.down(x, y);
       return;
     }
     this.toolButtons.add(e.button);
@@ -73,20 +89,39 @@ export class InputRouter {
   };
 
   private onMouseMove = (e: MouseEvent): void => {
-    if (this.nav) {
-      const { x, y } = this.viewport.toViewport(e.clientX, e.clientY);
-      this.nav.move(x, y, e.shiftKey ? 'pan' : 'orbit');
+    const { x, y } = this.viewport.toViewport(e.clientX, e.clientY);
+    if (this.middleNav) {
+      this.viewport.navigator.move(x, y, e.shiftKey ? 'pan' : 'orbit');
       return;
     }
+    if (this.widget) {
+      this.widget.move(x, y);
+      return;
+    }
+    const overCanvas = e.target === this.viewport.canvas;
+    let overWidget = false;
+    for (const w of this.viewport.widgets) {
+      const hit = overCanvas && this.toolButtons.size === 0 && w.hitTest(x, y);
+      w.hover(hit ? x : null, y);
+      overWidget ||= hit;
+    }
     // Hover moves only over the canvas; drags that started on it follow anywhere.
-    if (this.toolButtons.size > 0 || e.target === this.viewport.canvas) {
+    if (this.toolButtons.size > 0 || (overCanvas && !overWidget)) {
       this.tools.pointerMove(this.toolEvent(e, -1));
     }
   };
 
   private onMouseUp = (e: MouseEvent): void => {
     if (e.button === MIDDLE) {
-      this.nav = null;
+      if (this.middleNav) this.viewport.navigator.endDrag();
+      this.middleNav = false;
+      return;
+    }
+    if (this.widget && e.button === 0) {
+      const { x, y } = this.viewport.toViewport(e.clientX, e.clientY);
+      const w = this.widget;
+      this.widget = null;
+      w.up(x, y);
       return;
     }
     if (!this.toolButtons.delete(e.button)) return;
@@ -95,6 +130,8 @@ export class InputRouter {
 
   private onDoubleClick = (e: MouseEvent): void => {
     if (e.button !== 0) return;
+    const { x, y } = this.viewport.toViewport(e.clientX, e.clientY);
+    if (this.viewport.widgets.some((w) => w.hitTest(x, y))) return;
     this.tools.doubleClick(this.toolEvent(e));
   };
 
@@ -103,6 +140,6 @@ export class InputRouter {
     // Normalize line/page deltas to pixels.
     const scale = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? this.viewport.canvas.clientHeight : 1;
     const { ndc } = this.viewport.toViewport(e.clientX, e.clientY);
-    wheelZoom(this.viewport.camera, this.viewport.pick(ndc), e.deltaY * scale);
+    this.viewport.navigator.wheel(ndc, e.deltaY * scale);
   };
 }

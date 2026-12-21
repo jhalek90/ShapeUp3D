@@ -124,13 +124,15 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 | E | Eraser | T | Tape Measure |
 | O | Orbit | H | Pan |
 | Z | Zoom | Shift+Z | Zoom extents |
+| Shift+F | Zoom selection (F is Offset) | Home | Iso view of the whole model |
 | G | Make group/component | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | U / B / I | Union / Subtract / Intersect | W | Follow Me (no SketchUp default) |
 | Shift+M | Mirror (no SketchUp default) | Shift+A | Arc 3pt |
 | Alt+X / Y / Z | Flip Along red / green / blue | Alt+Shift+X / Y / Z | Flip Along the group's own axes |
 | K / Shift+K | Fillet / Chamfer (no SketchUp default) | J | Thread (no SketchUp default) |
 
-Mouse: middle-drag orbit, Shift+middle-drag pan, wheel zooms toward cursor.
+Mouse: middle-drag orbit, Shift+middle-drag pan, wheel zooms toward cursor,
+Alt+middle-click / double-click the wheel sets the pivot (see docs/camera.md).
 Arrow keys lock inference axes (→ red, ← green, ↑ blue, ↓ parallel/perpendicular);
 Shift holds the current inference lock.
 
@@ -156,6 +158,7 @@ Measurements box wired to the parser. Deploy instructions.
 - Tools: Select (placeholder), Orbit (O), Pan (H), Zoom (Z; Shift+drag or typed
   value sets field of view, e.g. `35` or `50mm`).
 - Camera menu: standard views, projection, Zoom Extents.
+- Reworked later so the part is never lost: see "Camera navigation" under M10.
 
 ### M2 — Geometry core ✅
 - `core/Mesh.ts`: vertices/edges/faces with welding (0.001 mm), invariants and a
@@ -576,6 +579,25 @@ Measurements box wired to the parser. Deploy instructions.
   Production builds leave it out unless built with `VITE_AGENT_BRIDGE=1`. See docs/mcp.md.
 - Not yet: file open/save, STL import, print helpers, Solid Inspector fixes, Intersect Faces and guides
   for agents; per-session identity in the Agent log; screenshots including the 2D overlay.
+
+#### Camera navigation ✅
+- Problem (measured, docs/camera.md): pivots on far ground (up to 50 × the focus distance) or
+  empty space flung the part off screen, zoom toward the horizon put it behind the camera, far
+  grab points made pans overshoot, and a drifting focus distance broke later views and near clipping.
+- `viewport/pivot.ts` (pure): Orbit Around Auto / Selection / Cursor / Model Centre
+  (localStorage). Pivots are always on the model and on screen when possible, and locked per drag.
+  Alt+middle-click / double-click the wheel sets a pivot. Zoom goes to the cursor's geometry, else
+  the rule's point. Pan grabs near-model points only.
+- `CameraController`: fixed orbit speed per pixel; zoom-out limit 40 × model radius (eased); pan
+  keeps 48 px of the model's box on screen (resistance); `guarded()` backstop for every move;
+  `lostReason()` (offscreen / behind / far / tiny / clipped) drives a non-blocking "Press Shift+Z"
+  hint; the focus distance follows zooms; near plane never past the model; standard views turn
+  around the selection/model and frame it if needed; Home = framed iso.
+- `Navigator.ts` (pivot marker, status text, hint), `ViewCube.ts` (click a face / drag to orbit,
+  X/Y/Z triad; hit-tested by InputRouter so it only takes clicks on the cube).
+- Tests: every pivot rule, limits, lost reasons, clipping 5 mm to 5 m, cube faces, randomized
+  orbit/zoom/pan stress test (3 sizes × 3 rules × 2 projections × 400 steps); headless browser check.
+- Not yet: orbit damping, touchpad gestures, clicking the cube's edges/corners for in-between views.
 
 ### Release
 - Name: ShapeUp3d ✅. README with screenshots, contribution guide, GitHub repo,
