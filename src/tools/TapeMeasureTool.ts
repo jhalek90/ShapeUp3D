@@ -5,6 +5,7 @@ import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import { CtrlTap, InferenceLocks } from './locks';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 /** Starting on one of these makes a guide point at the end; on an edge or guide line, a parallel guide line. */
 const POINT_KINDS = new Set(['endpoint', 'midpoint', 'center', 'intersection', 'guide-point', 'origin']);
@@ -102,12 +103,12 @@ export class TapeMeasureTool implements Tool {
     if (!cur) return;
     if (this.start) {
       const from = this.measureFrom(cur.point);
-      o.line(from, cur.point, { color: '#111', width: 1.5, dash: [6, 3] });
+      o.line(from, cur.point, { color: view.ink, width: 1.5, dash: [6, 3] });
       const line = this.startLine();
       if (line && this.makeGuides) {
         // Preview of the parallel guide.
         const reach = this.ctx.camera.distance * 4;
-        o.line(cur.point.addScaled(line.dir, -reach), cur.point.addScaled(line.dir, reach), { color: '#5a5f66', width: 1, dash: [6, 4] });
+        o.line(cur.point.addScaled(line.dir, -reach), cur.point.addScaled(line.dir, reach), { color: view.guide, width: 1, dash: [6, 4] });
       }
     }
     drawInference(o, cur, this.last);

@@ -7,6 +7,7 @@ import { formatLength, parseLength } from '../units/length';
 import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const ARROW_AXES: Partial<Record<string, Axis>> = { ArrowRight: 'x', ArrowLeft: 'y', ArrowUp: 'z' };
 const DRAG_PX = 6;
@@ -123,8 +124,8 @@ export class CircleTool implements Tool {
       const dir = this.edgePoint.sub(this.center);
       const r = dir.length();
       if (r > TOL) {
-        o.polyline(circlePoints(this.center, this.normal, r, this.sides, this.startDir(dir)), { color: '#111', width: 1.5 }, true);
-        o.line(this.center, this.edgePoint, { color: '#555', width: 1, dash: [4, 3] });
+        o.polyline(circlePoints(this.center, this.normal, r, this.sides, this.startDir(dir)), { color: view.ink, width: 1.5 }, true);
+        o.line(this.center, this.edgePoint, { color: view.inkSoft, width: 1, dash: [4, 3] });
       }
     } else {
       // Before the first click: a small marker showing the orientation.

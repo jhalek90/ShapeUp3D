@@ -7,6 +7,7 @@ import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import { InferenceLocks } from './locks';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const ARROW_AXES: Partial<Record<string, Axis>> = { ArrowRight: 'x', ArrowLeft: 'y', ArrowUp: 'z' };
 const SIDES = /^\s*(\d+)\s*s\s*$/i;
@@ -146,9 +147,9 @@ export class ArcTool implements Tool {
   draw(o: Overlay): void {
     const cur = this.current;
     if (this.arc) {
-      o.polyline(arcPoints(this.arc, this.segments), { color: '#111', width: 1.5 });
+      o.polyline(arcPoints(this.arc, this.segments), { color: view.ink, width: 1.5 });
     } else if (this.start && cur) {
-      o.line(this.start.point, this.end ?? cur.point, { color: (!this.end && inferenceColor(cur)) || '#111', width: 1.5 });
+      o.line(this.start.point, this.end ?? cur.point, { color: (!this.end && inferenceColor(cur)) || view.ink, width: 1.5 });
     }
     const tip = this.tangent ? 'Tangent to Edge' : this.halfCircle ? 'Half Circle' : null;
     if (cur) drawInference(o, tip ? { ...cur, kind: 'free', tooltip: tip, ref: undefined, refTooltip: undefined } : cur, this.last);

@@ -3,8 +3,8 @@ import type { Model } from '../core/Model';
 import type { CameraController } from './CameraController';
 import { clipSegmentInFront } from './clip';
 import type { Overlay } from './Overlay';
+import { onViewPalette, view } from './viewTheme';
 
-const GUIDE_COLOR = 0x5a5f66;
 const GUIDE_LENGTH = 1_000_000;
 const DASH_PX = 6;
 const GAP_PX = 4;
@@ -15,7 +15,7 @@ const GAP_PX = 4;
  */
 export class GuideRenderer {
   private readonly group = new THREE.Group();
-  private readonly material = new THREE.LineDashedMaterial({ color: GUIDE_COLOR, dashSize: 1, gapSize: 1, transparent: true, opacity: 0.85 });
+  private readonly material = new THREE.LineDashedMaterial({ dashSize: 1, gapSize: 1, transparent: true, opacity: 0.85 });
   private lines: { line: THREE.Line; point: THREE.Vector3; dir: THREE.Vector3 }[] = [];
   private points: { x: number; y: number; z: number }[] = [];
   private builtVersion = -1;
@@ -27,6 +27,7 @@ export class GuideRenderer {
   ) {
     this.group.name = 'guides';
     scene.add(this.group);
+    onViewPalette(() => this.material.color.set(view.guide));
   }
 
   /** Call every frame before rendering. */
@@ -60,7 +61,7 @@ export class GuideRenderer {
 
   /** Guide points are drawn as small screen-space markers. */
   drawPoints(o: Overlay): void {
-    for (const p of this.points) o.marker(p, 'cross', '#5a5f66');
+    for (const p of this.points) o.marker(p, 'cross', view.guide);
   }
 
   private rebuild(): void {

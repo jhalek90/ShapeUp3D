@@ -131,6 +131,7 @@ version can snapshot-diff the affected entities; it's optimized later if needed.
 | Alt+X / Y / Z | Flip Along red / green / blue | Alt+Shift+X / Y / Z | Flip Along the group's own axes |
 | K / Shift+K | Fillet / Chamfer (no SketchUp default) | J | Thread (no SketchUp default) |
 | Ctrl+C / Ctrl+X | Copy / Cut | Ctrl+V / Ctrl+Shift+V | Paste (on the cursor) / Paste in Place |
+| Shift+D | Theme: Dark → Light → Auto (no SketchUp default) | | |
 
 Mouse: middle-drag orbit, Shift+middle-drag pan, wheel zooms toward cursor,
 Alt+middle-click / double-click the wheel sets the pivot (see docs/camera.md).
@@ -719,6 +720,25 @@ Measurements box wired to the parser. Deploy instructions.
   itself. Hidden groups are neither copied nor cut, and Delete now skips them too. Nothing new in `.su3d`.
 - Agent: `copy_selection` (read; allowed with read-only access), `cut_selection`, `paste` (offset, `at`,
   unique), sharing the app's clipboard; undo steps `Agent: cut_selection` / `Agent: paste`.
+
+#### Dark / Light theme ✅
+- Toolbar button at the far right (sun / moon / half-moon, `Shift+D`, also Window → Theme) cycles
+  Dark → Light → Auto. Auto (the default) follows the OS `prefers-color-scheme`, live. The choice is in
+  localStorage (`shapeup3d.theme`; anything else = Auto) and an inline script in `index.html` sets
+  `<html data-theme>` before first paint. Logic in `ui/theme.ts`, button in `ui/ThemeButton.ts`.
+- Light is the original look. Small AA tweaks to it: `--muted`, `--toggle-off`, `--warn-border` a touch
+  darker, hidden Outliner rows at 66 % opacity (was 45 %).
+- UI colours are CSS variables per theme at the top of `ui/styles.css`; no hard-coded UI colours below
+  them. The 3D view's colours (background, grid, axes, loose edges, guides, tool ink, highlights,
+  tooltip, view cube) are a palette in `viewport/viewTheme.ts` (`view`, read when drawing;
+  `onViewPalette` updates three.js materials). Dark: slate gradient sky, lifted axis colours, light loose
+  edges (edges bounding faces stay dark), light preview ink with a dark halo so it also reads on faces.
+  Model colours (faces, paint, inference marker colours) don't change.
+- Screenshots (the agent's `screenshot`) always render with the light view: flat `#f2f3f5` background,
+  no overlay or view cube, as before. STL/3MF exports have no colours from the theme.
+- Tests: `ui/theme.test.ts` (resolve/persist/fallback, WCAG AA for every text/background variable pair
+  and the view palette in both themes); a headless Edge run checked toggle, reload, first paint, live
+  OS switch and the screenshot rule.
 
 ## Deployment (VPS)
 

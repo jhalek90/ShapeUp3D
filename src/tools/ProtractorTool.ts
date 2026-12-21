@@ -6,6 +6,7 @@ import { formatAngle, parseAngle } from '../units/angle';
 import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const ARROW_AXES: Partial<Record<string, Axis>> = { ArrowRight: 'x', ArrowLeft: 'y', ArrowUp: 'z' };
 const SNAP_STEP = Math.PI / 12; // 15°
@@ -97,12 +98,12 @@ export class ProtractorTool implements Tool {
     }
     o.polyline(circle, { color: this.axisColor(), width: 1.5 }, true);
     if (this.center && this.reference) {
-      o.line(this.center, this.center.addScaled(this.reference, radius * 1.6), { color: '#555', width: 1, dash: [4, 3] });
+      o.line(this.center, this.center.addScaled(this.reference, radius * 1.6), { color: view.inkSoft, width: 1, dash: [4, 3] });
       const dir = rotation(Vec3.ZERO, this.axis, this.angle)(this.reference);
       const reach = this.ctx.camera.distance * 4;
-      o.line(this.center.addScaled(dir, -reach), this.center.addScaled(dir, reach), { color: '#5a5f66', width: 1, dash: [6, 4] });
+      o.line(this.center.addScaled(dir, -reach), this.center.addScaled(dir, reach), { color: view.guide, width: 1, dash: [6, 4] });
     } else if (this.center) {
-      o.line(this.center, cur.point, { color: '#555', width: 1, dash: [4, 3] });
+      o.line(this.center, cur.point, { color: view.inkSoft, width: 1, dash: [4, 3] });
     }
     drawInference(o, cur, this.last);
   }
@@ -135,7 +136,7 @@ export class ProtractorTool implements Tool {
 
   private axisColor(): string {
     for (const a of ['x', 'y', 'z'] as const) if (Math.abs(this.axis.dot(AXIS_DIRS[a])) > 1 - 1e-9) return AXIS_COLORS[a];
-    return '#777';
+    return view.inkSoft;
   }
 
   private commit(angle: number): void {

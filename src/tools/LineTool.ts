@@ -6,6 +6,7 @@ import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import { InferenceLocks } from './locks';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 /** Mouse travel that turns a press into click-drag-release drawing. */
 const DRAG_PX = 6;
@@ -110,7 +111,7 @@ export class LineTool implements Tool {
     if (!cur) return;
     if (this.start) {
       const color = inferenceColor(cur);
-      o.line(this.start, cur.point, { color: color ?? '#111', width: color ? 2 : 1.5 });
+      o.line(this.start, cur.point, { color: color ?? view.ink, width: color ? 2 : 1.5 });
     }
     drawInference(o, cur, this.last);
   }

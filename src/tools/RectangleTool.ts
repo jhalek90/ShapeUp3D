@@ -5,6 +5,7 @@ import { formatLength, parseLengthList } from '../units/length';
 import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const DRAG_PX = 6;
 
@@ -100,7 +101,7 @@ export class RectangleTool implements Tool {
   draw(o: Overlay): void {
     if (this.rect) {
       const c = this.rect.corners;
-      for (let i = 0; i < 4; i++) o.line(c[i]!, c[(i + 1) % 4]!, { color: '#111', width: 1.5 });
+      for (let i = 0; i < 4; i++) o.line(c[i]!, c[(i + 1) % 4]!, { color: view.ink, width: 1.5 });
     }
     if (this.current) drawInference(o, this.current, this.last);
   }

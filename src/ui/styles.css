@@ -1,10 +1,106 @@
-:root {
+/*
+ * Theme variables. Every UI colour comes from here: no hard-coded colours in the rules
+ * below (model colours, the paint swatches, are the exception). <html data-theme> is set
+ * before first paint by index.html and kept up to date by src/ui/theme.ts.
+ * Light is the original look (small AA tweaks: --muted, --toggle-off and --warn-border a touch darker).
+ * src/ui/theme.test.ts checks the text/background pairs below for WCAG AA contrast.
+ */
+:root,
+:root[data-theme='light'] {
   --bg: #e9ebee;
   --panel: #f7f8fa;
   --border: #c9cdd3;
   --text: #22252a;
-  --muted: #6b7079;
+  --muted: #626771;
   --accent: #2f6fde;
+  --accent-strong: #2f6fde;
+  --on-accent: #fff;
+  --focus: #2f6fde;
+  --field-bg: #fff;
+  --hover-bg: #fff;
+  --active-bg: #dde8fb;
+  --active-border: #9db8ea;
+  --menu-bg: #fff;
+  --menu-hover: #e8effc;
+  --row-hover: #eef2f8;
+  --row-selected: #dde8fb;
+  --soft-bg: #f3f4f6;
+  --disabled: #aab0b8;
+  --backdrop: rgb(20 24 30 / 0.35);
+  --shadow: rgb(0 0 0 / 0.15);
+  --shadow-menu: rgb(0 0 0 / 0.14);
+  --shadow-strong: rgb(0 0 0 / 0.25);
+  --hint-text: #3a2a00;
+  --hint-bg: #fff4cc;
+  --hint-border: #e0b84a;
+  --ok: #1f7a33;
+  --ok-text: #11653a;
+  --ok-bg: #e3f5ea;
+  --ok-border: #1f8a4c;
+  --bad: #b42318;
+  --bad-bg: #fdecea;
+  --warn: #8a6d00;
+  --warn-border: #a8861f;
+  --edit-text: #9a3412;
+  --edit-bg: #fdeee4;
+  --edit-border: #c2410c;
+  --busy-ring: #7dd3a0;
+  --component: #8a4fd6;
+  --toggle-off: #7d838c;
+  --toggle-on: #c2410c;
+  --swatch-border: rgb(0 0 0 / 0.35);
+  --checker-a: #fff;
+  --checker-b: #e3e5e8;
+}
+
+:root[data-theme='dark'] {
+  --bg: #17191d;
+  --panel: #212429;
+  --border: #40464f;
+  --text: #e4e7eb;
+  --muted: #a2a8b2;
+  --accent: #6aa1ff;
+  --accent-strong: #2f6fde;
+  --on-accent: #fff;
+  --focus: #6aa1ff;
+  --field-bg: #181a1e;
+  --hover-bg: #2d3138;
+  --active-bg: #233a5e;
+  --active-border: #4c6fa8;
+  --menu-bg: #2a2e35;
+  --menu-hover: #323844;
+  --row-hover: #2b3038;
+  --row-selected: #233a5e;
+  --soft-bg: #2c3037;
+  --disabled: #6b717a;
+  --backdrop: rgb(0 0 0 / 0.55);
+  --shadow: rgb(0 0 0 / 0.45);
+  --shadow-menu: rgb(0 0 0 / 0.5);
+  --shadow-strong: rgb(0 0 0 / 0.6);
+  --hint-text: #ffe39a;
+  --hint-bg: #3a3112;
+  --hint-border: #8f7322;
+  --ok: #6fd08c;
+  --ok-text: #8fe3aa;
+  --ok-bg: #173826;
+  --ok-border: #2f8f57;
+  --bad: #ff8f85;
+  --bad-bg: #3e1d1d;
+  --warn: #e6c15a;
+  --warn-border: #a8861f;
+  --edit-text: #ffad7a;
+  --edit-bg: #3d2414;
+  --edit-border: #e0702e;
+  --busy-ring: #2f9e60;
+  --component: #b892ff;
+  --toggle-off: #8d949e;
+  --toggle-on: #ff9152;
+  --swatch-border: rgb(255 255 255 / 0.35);
+  --checker-a: #3a3f47;
+  --checker-b: #2a2e34;
+}
+
+:root {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 13px;
   color: var(--text);
@@ -12,6 +108,18 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Placeholders at the muted colour, which meets AA on fields in both themes. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Keyboard focus is always visible, in both themes. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 html,
@@ -51,12 +159,12 @@ body {
 
 .tool-btn:hover:not(:disabled) {
   border-color: var(--border);
-  background: #fff;
+  background: var(--hover-bg);
 }
 
 .tool-btn.active {
-  border-color: #9db8ea;
-  background: #dde8fb;
+  border-color: var(--active-border);
+  background: var(--active-bg);
 }
 
 .tool-btn:disabled {
@@ -78,8 +186,8 @@ body {
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
+  background: var(--menu-bg);
+  box-shadow: 0 6px 20px var(--shadow-menu);
 }
 
 .menu-popup.align-right {
@@ -106,7 +214,7 @@ body {
 }
 
 .menu-item:hover {
-  background: #e8effc;
+  background: var(--menu-hover);
 }
 
 .menu-check {
@@ -177,11 +285,11 @@ body {
   padding: 5px 10px;
   font: inherit;
   font-size: 12px;
-  color: #3a2a00;
-  background: #fff4cc;
-  border: 1px solid #e0b84a;
+  color: var(--hint-text);
+  background: var(--hint-bg);
+  border: 1px solid var(--hint-border);
   border-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 1px 4px var(--shadow);
   cursor: pointer;
 }
 
@@ -220,7 +328,7 @@ body {
   height: 24px;
   border: 1px solid var(--border);
   border-radius: 3px;
-  background: #fff;
+  background: var(--field-bg);
   color: var(--text);
   font: inherit;
 }
@@ -250,7 +358,7 @@ body {
   z-index: 100;
   display: grid;
   place-items: center;
-  background: rgb(20 24 30 / 0.35);
+  background: var(--backdrop);
 }
 
 .dialog {
@@ -261,7 +369,7 @@ body {
   padding: 18px 20px 14px;
   border-radius: 8px;
   background: var(--panel);
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
+  box-shadow: 0 12px 40px var(--shadow-strong);
 }
 
 .dialog h2 {
@@ -283,7 +391,7 @@ body {
   height: 28px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: #fff;
+  background: var(--field-bg);
   color: var(--text);
   font: inherit;
 }
@@ -298,16 +406,16 @@ body {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--field-bg);
   line-height: 1.6;
 }
 
 .dialog-parts .ok {
-  color: #1f7a33;
+  color: var(--ok);
 }
 
 .dialog-parts .bad {
-  color: #b42318;
+  color: var(--bad);
 }
 
 .dialog-inline-btn {
@@ -316,7 +424,8 @@ body {
   padding: 3px 10px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: #fff;
+  background: var(--field-bg);
+  color: var(--text);
   font: inherit;
   cursor: pointer;
 }
@@ -334,16 +443,16 @@ body {
   padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: #fff;
+  background: var(--field-bg);
   color: var(--text);
   font: inherit;
   cursor: pointer;
 }
 
 .dialog-btn.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--on-accent);
 }
 
 .dialog-issue {
@@ -360,6 +469,8 @@ body {
   padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  background: var(--field-bg);
+  color: var(--text);
   font: inherit;
 }
 
@@ -393,24 +504,24 @@ body {
 }
 
 #agent-indicator.waiting {
-  border-color: #c9a227;
-  color: #8a6d00;
+  border-color: var(--warn-border);
+  color: var(--warn);
 }
 
 #agent-indicator.connected {
-  border-color: #1f8a4c;
-  background: #e3f5ea;
-  color: #11653a;
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-text);
 }
 
 #agent-indicator.connected.edit {
-  border-color: #c2410c;
-  background: #fdeee4;
-  color: #9a3412;
+  border-color: var(--edit-border);
+  background: var(--edit-bg);
+  color: var(--edit-text);
 }
 
 #agent-indicator.busy {
-  box-shadow: 0 0 0 2px #7dd3a0;
+  box-shadow: 0 0 0 2px var(--busy-ring);
 }
 
 #agent-log {
@@ -425,7 +536,7 @@ body {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+  box-shadow: 0 4px 16px var(--shadow);
   font-size: 12px;
 }
 
@@ -457,7 +568,7 @@ body {
 }
 
 #agent-log li.error {
-  color: #b91c1c;
+  color: var(--bad);
 }
 
 /* Agent > Connect to local agent. */
@@ -470,7 +581,7 @@ body {
   height: 28px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: #fff;
+  background: var(--field-bg);
   color: var(--text);
   font: inherit;
 }
@@ -485,18 +596,18 @@ body {
   margin: 12px 0 6px;
   padding: 6px 8px;
   border-radius: 4px;
-  background: #f3f4f6;
+  background: var(--soft-bg);
   line-height: 1.4;
 }
 
 .agent-connect-status.ok {
-  background: #e3f5ea;
-  color: #11653a;
+  background: var(--ok-bg);
+  color: var(--ok-text);
 }
 
 .agent-connect-status.bad {
-  background: #fdecea;
-  color: #b42318;
+  background: var(--bad-bg);
+  color: var(--bad);
 }
 
 .agent-connect-hint p {
@@ -507,7 +618,7 @@ body {
 .agent-connect-hint code {
   padding: 1px 4px;
   border-radius: 3px;
-  background: #f3f4f6;
+  background: var(--soft-bg);
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
   user-select: all;
@@ -529,7 +640,7 @@ body {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 2px 8px var(--shadow);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -568,7 +679,7 @@ body {
   width: 100%;
   aspect-ratio: 1;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--swatch-border);
   border-radius: 3px;
   background: var(--swatch);
   cursor: pointer;
@@ -586,7 +697,7 @@ body {
 }
 .paint-panel .pp-current.pp-none,
 .paint-panel .pp-clear {
-  background: repeating-linear-gradient(45deg, #fff 0 4px, #e3e5e8 4px 8px);
+  background: repeating-linear-gradient(45deg, var(--checker-a) 0 4px, var(--checker-b) 4px 8px);
 }
 .paint-panel .pp-row {
   display: flex;
@@ -600,12 +711,13 @@ body {
   padding: 3px 4px;
   border: 1px solid var(--border);
   border-radius: 3px;
-  background: #fff;
+  background: var(--field-bg);
+  color: var(--text);
   cursor: pointer;
 }
 .paint-panel .pp-toggle.active {
   border-color: var(--accent);
-  background: #e3ecfb;
+  background: var(--active-bg);
 }
 .paint-panel .pp-label {
   color: var(--muted);
@@ -674,7 +786,7 @@ body {
   border-radius: 3px;
 }
 .outliner .ol-icon:hover {
-  background: #fff;
+  background: var(--hover-bg);
   color: var(--text);
 }
 .outliner .ol-tree {
@@ -694,17 +806,18 @@ body {
   user-select: none;
 }
 .outliner .ol-row:hover {
-  background: #eef2f8;
+  background: var(--row-hover);
 }
 .outliner .ol-row.selected {
-  background: #dde8fb;
+  background: var(--row-selected);
 }
 .outliner .ol-row.open > .ol-label {
   font-weight: 600;
 }
 .outliner .ol-row.hidden-item > .ol-label,
 .outliner .ol-row.hidden-item > .ol-kind {
-  opacity: 0.45;
+  /* Faded but still AA-readable (theme.test.ts checks text at this opacity). */
+  opacity: 0.66;
   font-style: italic;
 }
 .outliner .ol-row.drop-target {
@@ -725,7 +838,7 @@ body {
   color: var(--muted);
 }
 .outliner .ol-kind.ol-component {
-  color: #8a4fd6;
+  color: var(--component);
 }
 .outliner .ol-label {
   flex: 1;
@@ -738,6 +851,8 @@ body {
   min-width: 0;
   font: inherit;
   padding: 1px 3px;
+  background: var(--field-bg);
+  color: var(--text);
 }
 .outliner .ol-count {
   color: var(--muted);
@@ -754,15 +869,15 @@ body {
   border: none;
   border-radius: 3px;
   background: none;
-  color: #9aa0a8;
+  color: var(--toggle-off);
   cursor: pointer;
 }
 .outliner .ol-toggle:hover {
-  background: #fff;
+  background: var(--hover-bg);
   color: var(--text);
 }
 .outliner .ol-toggle[aria-pressed='true'] {
-  color: #c2410c;
+  color: var(--toggle-on);
 }
 .outliner .ol-empty {
   padding: 8px 10px;
@@ -791,6 +906,8 @@ body {
   padding: 2px 4px;
   border: 1px solid var(--border);
   border-radius: 3px;
+  background: var(--field-bg);
+  color: var(--text);
 }
 .outliner .ol-actions {
   display: grid;
@@ -802,10 +919,21 @@ body {
   padding: 3px 4px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: #fff;
+  background: var(--field-bg);
+  color: var(--text);
   cursor: pointer;
 }
 .outliner .ol-btn:disabled {
-  color: #aab0b8;
+  color: var(--disabled);
   cursor: default;
+}
+
+/* Theme toggle (toolbar): a sun, moon or half-moon icon in the text colour. */
+.tool-btn.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tool-btn.theme-btn svg {
+  display: block;
 }

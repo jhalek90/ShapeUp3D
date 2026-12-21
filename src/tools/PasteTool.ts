@@ -8,6 +8,7 @@ import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import { InferenceLocks } from './locks';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 interface PendingPaste {
   payload: ClipboardPayload;
@@ -127,7 +128,7 @@ export class PasteTool implements Tool {
     if (!cur || !this.start) return;
     if (cur.point.distanceTo(this.start) > TOL) {
       const color = inferenceColor(cur);
-      o.line(this.start, cur.point, { color: color ?? '#111', width: color ? 2 : 1.5, dash: [5, 3] });
+      o.line(this.start, cur.point, { color: color ?? view.ink, width: color ? 2 : 1.5, dash: [5, 3] });
     }
     drawInference(o, cur, this.last ? { x: this.last.x, y: this.last.y } : null);
   }

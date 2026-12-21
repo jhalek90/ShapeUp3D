@@ -4,6 +4,7 @@ import { Vec3 } from '../core/math';
 import type { Edge, Face, Instance, Mesh } from '../core/Mesh';
 import type { Overlay } from '../viewport/Overlay';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const DRAG_PX = 4;
 
@@ -78,7 +79,7 @@ export class SelectTool implements Tool {
     const b = this.box;
     if (!b) return;
     const crossing = b.x1 < b.x0;
-    o.rect(b.x0, b.y0, b.x1, b.y1, { color: '#222', width: 1, dash: crossing ? [4, 3] : undefined });
+    o.rect(b.x0, b.y0, b.x1, b.y1, { color: view.ink, width: 1, dash: crossing ? [4, 3] : undefined });
   }
 
   private clickSelect(e: ToolPointerEvent, extent: 'single' | 'neighbours' | 'connected'): void {

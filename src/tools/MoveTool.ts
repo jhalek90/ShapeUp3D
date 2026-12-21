@@ -11,6 +11,7 @@ import { drawInference } from './drawInference';
 import { CtrlTap, InferenceLocks } from './locks';
 import { hoverTarget, lockedTarget, movingExclusion, targetsAt, transformTargets, type Targets } from './targets';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const DRAG_PX = 6;
 
@@ -207,7 +208,7 @@ export class MoveTool implements Tool {
     if (!cur) return;
     if (this.start) {
       const color = inferenceColor(cur);
-      o.line(this.start, cur.point, { color: color ?? '#111', width: color ? 2 : 1.5, dash: [5, 3] });
+      o.line(this.start, cur.point, { color: color ?? view.ink, width: color ? 2 : 1.5, dash: [5, 3] });
       // The from point stays marked where it was picked, with what it snapped to.
       o.marker(this.start, 'cross', FROM_COLOR);
       const s = o.project(this.start);

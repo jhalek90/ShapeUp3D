@@ -6,6 +6,7 @@ import { formatLength, parseLength } from '../units/length';
 import type { Overlay } from '../viewport/Overlay';
 import { drawInference } from './drawInference';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
+import { view } from '../viewport/viewTheme';
 
 const SNAPS = new Set(['endpoint', 'midpoint', 'center', 'intersection', 'guide-point', 'on-guide', 'origin', 'on-edge']);
 
@@ -82,7 +83,7 @@ export class OffsetTool implements Tool {
   }
 
   draw(o: Overlay): void {
-    if (this.preview) for (const loop of this.preview) o.polyline(loop, { color: '#111', width: 1.5 }, true);
+    if (this.preview) for (const loop of this.preview) o.polyline(loop, { color: view.ink, width: 1.5 }, true);
     if (this.current && this.faceId !== null) drawInference(o, this.current, this.last);
   }
 
