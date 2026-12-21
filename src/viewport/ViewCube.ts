@@ -91,8 +91,11 @@ export interface ViewportWidget {
   hover(x: number | null, y?: number): void;
 }
 
-const SIZE = 112; // CSS px of the cube's canvas
-const HALF = 26; // half the cube's edge in px
+const SIZE = 120; // CSS px of the cube's canvas
+const HALF = 27; // half the cube's edge in px
+/** Cube centre within the canvas; the X/Y/Z triad sits in the bottom-left corner. */
+const CUBE = { x: 66, y: 54 };
+const TRIAD = { x: 20, y: 100, len: 15 };
 const MARGIN = 8;
 const DRAG_PX = 3;
 const AXES: [THREE.Vector3Tuple, string, string][] = [
@@ -191,14 +194,11 @@ export class ViewCube implements ViewportWidget {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, SIZE, SIZE);
     const q = this.orientation();
-    const c = SIZE / 2;
-    this.faces = viewCubeFaces(q, c, c, HALF);
+    this.faces = viewCubeFaces(q, CUBE.x, CUBE.y, HALF);
     const inv = q.clone().invert();
     const axes = AXES.map(([v, label, color]) => ({ dir: new THREE.Vector3(...v).applyQuaternion(inv), label, color }));
 
-    // Axes pointing away from the viewer go behind the cube, the others in front.
-    for (const a of axes) if (a.dir.z < 0) this.axis(a.dir, a.label, a.color, c);
-    g.font = '600 10px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    g.font = '600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     for (const f of this.faces) {
@@ -206,42 +206,44 @@ export class ViewCube implements ViewportWidget {
       g.beginPath();
       f.points.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
       g.closePath();
-      const shade = Math.round(222 + 26 * f.facing);
-      g.fillStyle = hot ? 'rgba(120, 170, 235, 0.95)' : `rgba(${shade}, ${shade}, ${Math.min(255, shade + 4)}, 0.92)`;
+      // Lit from the front: faces turned toward you are lighter.
+      const shade = Math.round(196 + 52 * f.facing);
+      g.fillStyle = hot ? 'rgba(110, 165, 235, 0.97)' : `rgba(${shade}, ${shade}, ${Math.min(255, shade + 6)}, 0.95)`;
       g.fill();
-      g.strokeStyle = 'rgba(70, 76, 88, 0.85)';
+      g.strokeStyle = 'rgba(60, 66, 78, 0.9)';
       g.lineWidth = 1;
       g.stroke();
-      if (f.facing > 0.35) {
-        g.globalAlpha = Math.min(1, (f.facing - 0.35) * 3);
-        g.fillStyle = '#2b2f36';
+      if (f.facing > 0.2) {
+        g.globalAlpha = Math.min(1, (f.facing - 0.2) * 4);
+        g.fillStyle = hot ? '#fff' : '#1f2328';
         g.fillText(f.label, f.centre.x, f.centre.y);
         g.globalAlpha = 1;
       }
     }
-    for (const a of axes) if (a.dir.z >= 0) this.axis(a.dir, a.label, a.color, c);
+    // The X/Y/Z triad: away-pointing axes first, so nearer ones draw over them.
+    for (const a of [...axes].sort((p, q) => p.dir.z - q.dir.z)) this.axis(a.dir, a.label, a.color);
   }
 
-  /** An axis from the cube's centre out past its side, with its letter at the tip. */
-  private axis(dir: THREE.Vector3, label: string, color: string, c: number): void {
+  /** One axis of the corner triad, with its letter at the tip. */
+  private axis(dir: THREE.Vector3, label: string, color: string): void {
     const g = this.g;
-    const len = HALF * 1.85;
-    const from = { x: c + dir.x * HALF * 1.02, y: c - dir.y * HALF * 1.02 };
-    const to = { x: c + dir.x * len, y: c - dir.y * len };
-    if (Math.hypot(to.x - from.x, to.y - from.y) < 2) return; // pointing at the viewer
+    const to = { x: TRIAD.x + dir.x * TRIAD.len, y: TRIAD.y - dir.y * TRIAD.len };
     g.save();
     g.strokeStyle = color;
+    g.fillStyle = color;
     g.lineWidth = 2;
-    g.globalAlpha = dir.z < 0 ? 0.55 : 1;
+    g.lineCap = 'round';
+    g.globalAlpha = dir.z < -0.2 ? 0.5 : 1;
     g.beginPath();
-    g.moveTo(from.x, from.y);
+    g.moveTo(TRIAD.x, TRIAD.y);
     g.lineTo(to.x, to.y);
     g.stroke();
-    g.fillStyle = color;
-    g.font = 'bold 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(label, c + dir.x * (len + 8), c - dir.y * (len + 8));
+    if (Math.hypot(dir.x, dir.y) > 0.25) {
+      g.font = 'bold 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(label, TRIAD.x + dir.x * (TRIAD.len + 8), TRIAD.y - dir.y * (TRIAD.len + 8));
+    }
     g.restore();
   }
 }
