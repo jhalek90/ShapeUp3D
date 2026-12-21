@@ -41,6 +41,11 @@ export interface Instance {
   id: number;
   definition: number;
   transform: Transform;
+  /**
+   * Colour of the whole instance (a material id, see materials.ts): faces inside it
+   * without their own material show it. Unset = none.
+   */
+  material?: string;
 }
 
 /** Curves whose extrusions read as smooth surfaces (polygons stay faceted). */
@@ -94,6 +99,9 @@ export class Edge {
 }
 
 export class Face {
+  /** Material id of the front side (see materials.ts); null = default. */
+  material: string | null = null;
+
   constructor(
     readonly id: number,
     public outer: Vertex[],
@@ -129,14 +137,14 @@ export interface MeshJSON {
   vertices: [number, number, number, number][];
   /** [id, v0, v1, flags, curve] with flags bit 0 soft, 1 smooth, 2 hidden */
   edges: [number, number, number, number, number][];
-  /** [id, outer vertex ids, hole vertex id lists, normal] */
-  faces: [number, number[], number[][], [number, number, number]][];
+  /** [id, outer vertex ids, hole vertex id lists, normal, material id (only when painted)] */
+  faces: ([number, number[], number[][], [number, number, number]] | [number, number[], number[][], [number, number, number], string])[];
   /** [id, kind, center or null, normal or null, radius or null] */
   curves?: [number, CurveKind, number[] | null, number[] | null, number | null][];
   /** [id, point, direction or null (a guide point)] */
   guides?: [number, number[], number[] | null][];
-  /** [id, definition id, transform (12 numbers)] */
-  instances?: [number, number, number[]][];
+  /** [id, definition id, transform (12 numbers), material id (only when painted)] */
+  instances?: ([number, number, number[]] | [number, number, number[], string])[];
 }
 
 /** Copies an edge's display flags and curve onto another edge. */
@@ -560,16 +568,21 @@ export class Mesh {
       ]),
       // Only curves still in use; curves are dropped once their last edge goes.
       guides: [...this.guides.values()].map((g) => [g.id, g.point.toArray(), g.kind === 'line' ? g.dir.toArray() : null]),
-      instances: [...this.instances.values()].map((i) => [i.id, i.definition, i.transform.toArray()]),
+      instances: [...this.instances.values()].map((i) =>
+        i.material ? [i.id, i.definition, i.transform.toArray(), i.material] : [i.id, i.definition, i.transform.toArray()],
+      ),
       curves: [...this.curves]
         .filter(([id]) => usedCurves.has(id))
         .map(([id, c]) => [id, c.kind, c.center?.toArray() ?? null, c.normal?.toArray() ?? null, c.radius ?? null]),
-      faces: [...this.faces.values()].map((f) => [
-        f.id,
-        f.outer.map((v) => v.id),
-        f.holes.map((h) => h.map((v) => v.id)),
-        f.normal.toArray(),
-      ]),
+      faces: [...this.faces.values()].map((f) => {
+        const row: [number, number[], number[][], [number, number, number]] = [
+          f.id,
+          f.outer.map((v) => v.id),
+          f.holes.map((h) => h.map((v) => v.id)),
+          f.normal.toArray(),
+        ];
+        return f.material ? [...row, f.material] : row;
+      }),
     };
   }
 
@@ -581,7 +594,11 @@ export class Mesh {
     this.curves.clear();
     this.guides.clear();
     this.instances.clear();
-    for (const [id, definition, m] of json.instances ?? []) this.instances.set(id, { id, definition, transform: new Transform(m) });
+    for (const [id, definition, m, material] of json.instances ?? []) {
+      const inst: Instance = { id, definition, transform: new Transform(m) };
+      if (material) inst.material = material;
+      this.instances.set(id, inst);
+    }
     for (const [id, p, d] of json.guides ?? []) {
       const point = new Vec3(p[0], p[1], p[2]);
       this.guides.set(id, d ? { id, kind: 'line', point, dir: new Vec3(d[0], d[1], d[2]) } : { id, kind: 'point', point });
@@ -615,8 +632,9 @@ export class Mesh {
       e.v0.edges.add(e);
       e.v1.edges.add(e);
     }
-    for (const [id, outer, holes, n] of json.faces) {
+    for (const [id, outer, holes, n, material] of json.faces) {
       const f = new Face(id, outer.map(vert), holes.map((h) => h.map(vert)), new Vec3(...n));
+      if (material) f.material = material;
       this.faces.set(id, f);
       for (const e of this.faceEdges(f)) e.faces.add(f);
     }

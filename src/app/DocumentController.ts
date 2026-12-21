@@ -91,8 +91,9 @@ export class DocumentController {
     if (!this.confirmDiscard()) return;
     const file = await pickFile();
     if (!file) return;
+    let warnings: string[];
     try {
-      this.load(await file.file.text());
+      warnings = this.load(await file.file.text());
     } catch (err) {
       this.status((err as Error).message);
       window.alert((err as Error).message);
@@ -103,7 +104,8 @@ export class DocumentController {
     this.dirty = false;
     this.updateTitle();
     this.scheduleAutosave();
-    this.status(`Opened ${file.name}.`);
+    this.status([`Opened ${file.name}.`, ...warnings].join(' '));
+    for (const w of warnings) console.warn(w);
   }
 
   async save(): Promise<void> {
@@ -130,7 +132,8 @@ export class DocumentController {
     }
   }
 
-  private load(text: string): void {
+  /** Loads a document; returns warnings worth showing. */
+  private load(text: string): string[] {
     const doc = parseDocument(text);
     this.loading = true;
     try {
@@ -146,6 +149,7 @@ export class DocumentController {
     } finally {
       this.loading = false;
     }
+    return doc.warnings ?? [];
   }
 
   private serialize(): string {

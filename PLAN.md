@@ -344,8 +344,9 @@ Measurements box wired to the parser. Deploy instructions.
   subtract = A−I), hollow (nested shells), nested groups, sub-TOL slivers, empty
   intersect, keep originals + undo, refusal, inside an open group, STL round trip.
   Browser-checked: box − cylinder via clicks, STL volume exact.
-- Limits: there are no materials/colours in the model yet, so results only inherit the
-  name; a component operand's result is a plain group; edges shared by 4 faces (two
+- Colours (added later, see M10 Colours): result faces keep their operand's colour; a painted
+  cutter colours the walls it cuts, an unpainted one leaves them in the target's colour. Otherwise results
+  only inherit the first operand's name; a component operand's result is a plain group; edges shared by 4 faces (two
   bodies touching along an edge inside one group) are refused by Manifold; no toolbar
   buttons (the toolbar already wraps at 1280 px).
 - The build prints one expected warning: `manifold.js` imports `node:module` for its Node
@@ -398,7 +399,7 @@ Measurements box wired to the parser. Deploy instructions.
 ### M10 — Polish
 - Dimensions and text labels, tags (layers), outliner.
 - Face styles: shaded, X-ray, hidden line, back-edges.
-- 3MF and OBJ export.
+- 3MF and OBJ export. Colours ✅ (see below); 3MF export with colours is next.
 - Fillet/chamfer helpers ✅ (see below).
 - Print helpers ✅ (see below).
 - Threads ✅ (see below).
@@ -617,6 +618,35 @@ Measurements box wired to the parser. Deploy instructions.
   CI (tests + build), deploy.
 
 ---
+
+#### Colours (Paint Bucket) ✅
+- Data (`core/materials.ts`, `core/paint.ts`): a material = palette colour × finish, id `red` (matte) or
+  `red:satin`; 32 filament-like colours. `Face.material` (front side only; the back keeps the back colour,
+  no "paint both sides" yet) and `Instance.material`; null/unset = default look. Edges have no colour.
+- Rules (SketchUp's): a face's own colour wins, else the innermost painted instance around it, else default.
+  Clicking a group/component from outside sets the instance colour (copies of a component can differ);
+  inside, faces are painted, and component copies share them. Explode moves the instance colour onto the
+  unpainted faces; Make Group/Component, copies, Move/Rotate/Scale/Mirror keep colours.
+- Through edits: splits keep the colour on both parts (`rebuildPlane` covers carry it); push/pull caps and
+  sides take the pushed face's; Eraser merges take the larger face's; push/pull's automatic coplanar merges
+  only join same-colour faces. Kernel results (booleans, Fillet/Chamfer, Thread, Follow Me merge, Offset
+  Solid, Shell) go through `core/paintTransfer.ts`: each result triangle takes the colour of the source face
+  it lies on, `buildFromTriangles` only merges same-colour triangles, and new faces (roundings, thread flanks,
+  offset walls) take the neighbour they share most edge with, else the body's main colour. Geometric
+  matching instead of Manifold faceIDs: one mechanism for every kernel tool, and it costs nothing when
+  nothing is painted.
+- File format 3: an optional material id at the end of face and instance rows; v1/v2 files open unchanged;
+  unknown ids load as default with a status-bar warning.
+- Renderer: per-vertex colours (no extra draw calls per colour), triangles sorted into a matte (Lambert)
+  and a satin (Phong, soft highlight) draw group. Selected faces get blue/white stripes so selection reads on
+  every colour. 40k-triangle sphere (swiftshader, headless): buffer rebuild 104 ms vs 72 ms before, frame
+  time unchanged (~0.2 ms, noise level).
+- Tool: `Shift+B` (B is Subtract; plain X starts a Measurements array count). Colours panel with 32
+  swatches, Matte/Satin, Clear, Pick (eyedropper; also Alt+click), Paint Selection, used-colours legend.
+  Hover tints the target with the current colour.
+- Agent: `paint`, `list_palette`; materials in `get_selection`, `get_model_summary`, `get_geometry`.
+- 3MF prep: `io/materialsForExport.ts` (per-object welded triangles + per-triangle material index +
+  basematerials list); mapping and slicer notes in docs/3mf-colours.md.
 
 ## Deployment (VPS)
 

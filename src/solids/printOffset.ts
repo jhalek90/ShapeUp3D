@@ -1,7 +1,8 @@
 import { TOL, Vec3 } from '../core/math';
 import type { Instance, Mesh } from '../core/Mesh';
 import type { Model } from '../core/Model';
-import { addResultGroup, bodyName, bodyParts, checkBodies, toManifold, trianglesOf } from './booleans';
+import type { PaintPatch } from '../core/paintTransfer';
+import { addResultGroup, bodyName, bodyParts, checkBodies, paintOfPart, toManifold, trianglesOf } from './booleans';
 import type { ManifoldToplevel } from './manifold';
 
 // Print helpers on whole solids, done by the Manifold kernel:
@@ -54,18 +55,18 @@ function bodyManifold(api: ManifoldToplevel, model: Model, inst: Instance, keep:
   const name = bodyName(model, inst);
   const pieces = parts.map((p) => keep(toManifold(api, p, name)));
   const body = keep((pieces.length === 1 ? pieces[0]! : keep(api.Manifold.union(pieces))).withPrecision(precision));
-  return { body, min, max, name, precision };
+  return { body, min, max, name, precision, paint: parts.flatMap((p) => paintOfPart(p)) };
 }
 
 /** Rebuilds a kernel result as a new group in `mesh`; throws on kernel errors or an empty result. */
-function finish(model: Model, mesh: Mesh, result: Manifold, name: string, opName: string, emptyMessage: string): { instance: Instance; volume: number } {
+function finish(model: Model, mesh: Mesh, result: Manifold, name: string, opName: string, emptyMessage: string, paint: readonly PaintPatch[]): { instance: Instance; volume: number } {
   const status = result.status();
   if (status !== 'NoError') throw new Error(`The solid kernel couldn't do this ${opName} (${status}).`);
   if (result.isEmpty()) throw new Error(emptyMessage);
   const m = result.getMesh64();
   const tris = trianglesOf(m.vertProperties, m.numProp, m.triVerts);
   const volume = tris.reduce((s, [p, q, r]) => s + p.dot(q.cross(r)) / 6, 0);
-  return { instance: addResultGroup(model, mesh, tris, name, opName), volume };
+  return { instance: addResultGroup(model, mesh, tris, name, opName, paint), volume };
 }
 
 export interface OffsetSolidOptions {
@@ -84,7 +85,7 @@ export function offsetSolid(api: ManifoldToplevel, model: Model, mesh: Mesh, ins
   const owned: Manifold[] = [];
   const keep = <T extends Manifold>(m: T): T => (owned.push(m), m);
   try {
-    const { body, min, max, name, precision } = bodyManifold(api, model, inst, keep, 'Offset');
+    const { body, min, max, name, precision, paint } = bodyManifold(api, model, inst, keep, 'Offset');
     if (distance < 0) {
       const smallest = Math.min(max.x - min.x, max.y - min.y, max.z - min.z);
       if (-2 * distance >= smallest) throw new Error(`Shrinking by ${-distance} mm would leave nothing: the part is only ${round(smallest)} mm thick.`);
@@ -93,7 +94,7 @@ export function offsetSolid(api: ManifoldToplevel, model: Model, mesh: Mesh, ins
     const ball = keep(api.Manifold.sphere(r, ballSegments(r)));
     const result = keep(keep(distance > 0 ? body.minkowskiSum(ball) : body.minkowskiDifference(ball)).withPrecision(precision));
     const before = body.volume();
-    const out = finish(model, mesh, result, name, 'Offset', `Shrinking by ${r} mm leaves nothing of ${name}: its walls are thinner than ${round(2 * r)} mm.`);
+    const out = finish(model, mesh, result, name, 'Offset', `Shrinking by ${r} mm leaves nothing of ${name}: its walls are thinner than ${round(2 * r)} mm.`, paint);
     if (!options.keepOriginal) mesh.instances.delete(inst.id);
     return { instance: out.instance, before, volume: out.volume };
   } finally {
@@ -125,7 +126,7 @@ export function shellSolid(api: ManifoldToplevel, model: Model, mesh: Mesh, inst
   const owned: Manifold[] = [];
   const keep = <T extends Manifold>(m: T): T => (owned.push(m), m);
   try {
-    const { body, min, max, name, precision } = bodyManifold(api, model, inst, keep, 'Shell');
+    const { body, min, max, name, precision, paint } = bodyManifold(api, model, inst, keep, 'Shell');
     const smallest = Math.min(max.x - min.x, max.y - min.y, max.z - min.z);
     if (2 * wall >= smallest) {
       throw new Error(`A ${round(wall)} mm wall is too thick: it must be less than half the part's smallest size (${round(smallest)} mm), so under ${round(smallest / 2)} mm.`);
@@ -145,7 +146,7 @@ export function shellSolid(api: ManifoldToplevel, model: Model, mesh: Mesh, inst
     }
     const before = body.volume();
     const cavity = inner.volume();
-    const out = finish(model, mesh, keep(body.subtract(cutter)), name, 'Shell', `Shelling ${name} left nothing.`);
+    const out = finish(model, mesh, keep(body.subtract(cutter)), name, 'Shell', `Shelling ${name} left nothing.`, paint);
     if (!options.keepOriginal) mesh.instances.delete(inst.id);
     return { instance: out.instance, before, volume: out.volume, cavity };
   } finally {

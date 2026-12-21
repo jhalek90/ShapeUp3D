@@ -37,21 +37,21 @@ export const TOOLS = [
     name: 'get_model_summary',
     access: 'read',
     description:
-      'Overview of the model: vertex/edge/face counts (top level and in total), the tree of groups/components (instance id, name, kind, definition id, transform, world bounds, watertight yes/no, volume in mm³), loose top-level geometry, and guides.',
+      'Overview of the model: vertex/edge/face counts (top level and in total), the tree of groups/components (instance id, name, kind, definition id, transform, instance material, world bounds, watertight yes/no, volume in mm³), loose top-level geometry, guides, and `materials`: the colours in use (material id, painted face count, painted instance count).',
     inputSchema: obj({ max_nodes: { type: 'integer', minimum: 1, maximum: 500, description: 'Most tree nodes to return (default 200).' } }),
   },
   {
     name: 'get_selection',
     access: 'read',
     description:
-      'What the user has selected: faces (id, area mm², normal, centroid, vertex count), edges (id, length, endpoints), groups/components (id, name, kind, bounds), with counts and the combined bounds.',
+      'What the user has selected: faces (id, area mm², normal, centroid, vertex count, own material id or null), edges (id, length, endpoints), groups/components (id, name, kind, instance material, bounds), with counts and the combined bounds.',
     inputSchema: obj({ max_items: { type: 'integer', minimum: 1, maximum: 2000, description: 'Most entities per kind (default 200).' } }),
   },
   {
     name: 'get_geometry',
     access: 'read',
     description:
-      "Mesh data, paged: vertices (id, [x,y,z] in world mm) and faces (id, normal, loops as vertex-id lists: first loop outer, others holes) of the current edit context, or of one group/component (group_id). 'truncated' with 'next_offset' means call again for more.",
+      "Mesh data, paged: vertices (id, [x,y,z] in world mm) and faces (id, normal, material id or null, loops as vertex-id lists: first loop outer, others holes) of the current edit context, or of one group/component (group_id). Faces with material null show `inherited_material` (from the painted group around them) or the default. 'truncated' with 'next_offset' means call again for more.",
     inputSchema: obj({
       group_id: { type: 'integer', description: 'A group/component instance in the current edit context; omit for the context itself.' },
       offset: { type: 'integer', minimum: 0, description: 'First face index (default 0).' },
@@ -104,6 +104,13 @@ export const TOOLS = [
   },
 
   // ---- Edit (each is one undo step named "Agent: <tool>") --------------------------------
+  {
+    name: 'list_palette',
+    access: 'read',
+    description:
+      'The colour palette for paint: 32 colours (id, name, sRGB hex), the finishes (matte, satin), how material ids are formed ("red" = matte red, "red:satin"), and the rules for which colour a face shows.',
+    inputSchema: obj(),
+  },
   {
     name: 'select',
     access: 'edit',
@@ -296,6 +303,23 @@ export const TOOLS = [
     access: 'edit',
     description: 'Erases faces, edges (and the faces they bound) and groups.',
     inputSchema: obj({ targets }),
+  },
+  {
+    name: 'paint',
+    access: 'edit',
+    description:
+      'Colours faces and groups/components (Paint Bucket). Faces get their own material (front side); a group/component gets an instance-level material that its unpainted faces show, while faces with their own material keep it. Inside an open component, painted faces are shared by every copy. Edges have no colour (edge targets are ignored). color is a palette colour name or id ("Sky Blue", "sky-blue", "red"), a material id ("red:satin"), or "default" to clear. See list_palette. One undo step "Agent: paint".',
+    inputSchema: obj(
+      {
+        targets: {
+          description: "Faces/groups by id in the current edit context, or 'selection' (also the default when omitted).",
+          anyOf: [targets, { type: 'string', enum: ['selection'] }],
+        },
+        color: { type: 'string', description: 'Colour name or id, material id like "red:satin", or "default"/"none" to clear.' },
+        finish: { type: 'string', enum: ['matte', 'satin'], description: 'Overrides the finish (default matte unless color ends in ":satin").' },
+      },
+      ['color'],
+    ),
   },
   {
     name: 'set_view',

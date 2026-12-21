@@ -115,6 +115,12 @@ For a hosted copy of the app, users run the bridge on their own machine instead:
   A loose half part mirrored about its cut face joins its copy into one solid; mirror groups and Union them.
 - Flip Along (Edit menu): `Alt+X` / `Alt+Y` / `Alt+Z` flip the selection along red / green / blue through
   the centre of its box; with `Alt+Shift` a group/component flips along its own axes.
+- `Shift+B` Paint Bucket (toolbar / Tools → Colours): pick one of 32 colours, Matte or Satin, in the Colours
+  panel, then click a face to paint it, or a group/component to paint the whole thing (double-click it to paint
+  single faces inside; `Esc` closes it). Shift = the connected faces of the same colour, Ctrl = every face of that
+  colour in the group being edited, Alt+click (or Pick) = pick up a colour, Clear = back to the default.
+  Paint Selection paints the selected faces and groups at once. Colours are saved in the file (STL export ignores
+  them; 3MF export with colours is next). `B` stays Subtract; plain `X` starts typing an array count (`x5`).
 - `T` Tape Measure: measure; from an edge leaves a parallel guide, from a point a guide point; Ctrl = measure only.
 - Protractor (toolbar): click a center and a baseline, then click or type an angle for an angled guide line.
 - Groups: select, `Ctrl+G` (group) or `G` (component). Double-click to edit inside, `Esc` or click outside to close. Edit → Explode.

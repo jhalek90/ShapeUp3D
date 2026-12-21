@@ -31,7 +31,8 @@ export function makeGroup(
   const def = model.addDefinition(kind);
   copyGeometry(mesh, faceSet, edgeSet, (p) => toLocal.apply(p), def.mesh);
   for (const i of insts) {
-    def.mesh.addInstance(i.definition, toLocal.multiply(i.transform));
+    const moved = def.mesh.addInstance(i.definition, toLocal.multiply(i.transform));
+    if (i.material) moved.material = i.material;
     mesh.instances.delete(i.id);
   }
 
@@ -55,8 +56,13 @@ export function explode(model: Model, mesh: Mesh, instance: Instance): boolean {
   if (!def || mesh.instances.get(instance.id) !== instance) return false;
   const t = instance.transform;
   const src = def.mesh;
-  copyGeometry(src, src.faces.values(), src.edges.values(), (p) => t.apply(p), mesh);
-  for (const inner of src.instances.values()) mesh.addInstance(inner.definition, t.multiply(inner.transform));
+  // The instance's colour moves onto the faces that showed it (as in SketchUp).
+  copyGeometry(src, src.faces.values(), src.edges.values(), (p) => t.apply(p), mesh, instance.material);
+  for (const inner of src.instances.values()) {
+    const placed = mesh.addInstance(inner.definition, t.multiply(inner.transform));
+    const material = inner.material ?? instance.material;
+    if (material) placed.material = material;
+  }
   mesh.instances.delete(instance.id);
   return true;
 }
@@ -73,7 +79,9 @@ export function copyInstance(model: Model, mesh: Mesh, instance: Instance, trans
     clone.mesh.load(def.mesh.toJSON());
     defId = clone.id;
   }
-  return mesh.addInstance(defId, transform.multiply(instance.transform));
+  const copy = mesh.addInstance(defId, transform.multiply(instance.transform));
+  if (instance.material) copy.material = instance.material;
+  return copy;
 }
 
 /** Corner (min x, y, z) of points plus the instances' world bounds. */

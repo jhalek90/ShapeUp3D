@@ -1,12 +1,14 @@
 import { Transform } from '../core/affine';
 import { arcAround, arcPoints, arcThroughPoints, circlePoints, drawCurve } from '../core/curves';
 import { explode, instanceBounds, makeGroup } from '../core/groups';
+import { FINISHES, getMaterial, parseMaterial, PALETTE, type Finish } from '../core/materials';
 import { closestPointOnSegment, closestSegmentSegment, TOL, Vec3, type XYZ } from '../core/math';
 import { flipAlong, mirrorItems } from '../core/mirror';
 import { faceContainsPoint, type Edge, type Face, type Instance, type Mesh } from '../core/Mesh';
 import type { DefinitionKind, Model } from '../core/Model';
 import { drawPolyline, eraseEdges, eraseFaces } from '../core/ops';
 import { rankOrientations, wallThickness, DEFAULT_OVERHANG_ANGLE, DEFAULT_WALL_THRESHOLD } from '../core/printChecks';
+import { contextMaterial, materialUsage, paintFaces, paintInstances } from '../core/paint';
 import { pushPull } from '../core/pushpull';
 import { analyzeMesh, analyzeModel, isWatertight, modelTriangles } from '../core/solid';
 import { writeBinarySTL, type Triangle } from '../core/stl';
@@ -19,7 +21,7 @@ import { addThread, COARSE_PITCH, DEFAULT_CLEARANCE, DEFAULT_SEGMENTS, describeT
 import { transformTargets, type Targets } from '../tools/targets';
 import type { Selection } from '../app/Selection';
 
-// The agent tools, one handler per tool in mcp/catalog.mjs. They work on the model and
+// The agent tools, one handler per tool in packages/mcp/src/catalog.mjs. They work on the model and
 // selection only (plus an optional view for screenshots/camera), so they run in Node
 // tests without a browser. Every model change goes through model.transact as one undo
 // step named "Agent: <tool>". Ids are those of the current edit context, as in the app.
@@ -201,7 +203,14 @@ function defName(model: Model, inst: Instance): string {
 
 function groupJSON(model: Model, inst: Instance) {
   const def = model.definitions.get(inst.definition);
-  return { id: inst.id, name: def?.name ?? 'Group', kind: def?.kind ?? 'group', definition: inst.definition, bounds: boxJSON(instanceBounds(model, inst)) };
+  return {
+    id: inst.id,
+    name: def?.name ?? 'Group',
+    kind: def?.kind ?? 'group',
+    definition: inst.definition,
+    material: inst.material ?? null,
+    bounds: boxJSON(instanceBounds(model, inst)),
+  };
 }
 
 function editContext(model: Model) {
@@ -315,6 +324,7 @@ function getModelSummary(host: AgentHost, a: Args): ToolResult {
     definition: number;
     transform: number[];
     mirrored: boolean;
+    material: string | null;
     faces: number;
     edges: number;
     watertight: boolean | null;
@@ -353,6 +363,7 @@ function getModelSummary(host: AgentHost, a: Args): ToolResult {
       definition: def.id,
       transform: inst.transform.toArray().map(r4),
       mirrored: inst.transform.isMirroring(),
+      material: inst.material ?? null,
       faces: mesh.faces.size,
       edges: mesh.edges.size,
       ...solidJSON(mesh),
@@ -375,6 +386,7 @@ function getModelSummary(host: AgentHost, a: Args): ToolResult {
       definitions: model.definitions.size,
       guides: [...root.guides.values()].length + [...model.definitions.values()].reduce((n, d) => n + d.mesh.guides.size, 0),
       bounds: boxJSON(boxOf(allWorldPoints(model))),
+      materials: materialUsage(model),
       groups: roots,
       ...(truncated ? { truncated: true, note: `Only the first ${maxNodes} groups are listed; raise max_nodes (up to 500).` } : {}),
     },
@@ -411,6 +423,7 @@ function getSelection(host: AgentHost, a: Args): ToolResult {
         centroid: vec(faceCentroid(f)),
         vertices: f.outer.length,
         holes: f.holes.length,
+        material: f.material,
       })),
       edges: edges.slice(0, max).map((e) => ({ id: e.id, length: r4(e.length), from: vec(e.v0.pos), to: vec(e.v1.pos), faces: e.faces.size, ...(e.curve ? { curve: e.curve } : {}) })),
       groups: instances.slice(0, max).map((i) => {
@@ -427,6 +440,8 @@ function getGeometry(host: AgentHost, a: Args): ToolResult {
   let mesh = model.active;
   let toWorld = Transform.IDENTITY;
   let group: number | null = null;
+  // The colour unpainted faces of this mesh show (the innermost painted group around them).
+  let inherited = contextMaterial(model);
   if (a.group_id !== undefined) {
     const inst = instance(host, a.group_id, 'group_id');
     const def = model.definitions.get(inst.definition);
@@ -434,6 +449,7 @@ function getGeometry(host: AgentHost, a: Args): ToolResult {
     mesh = def.mesh;
     toWorld = def.frame ? inst.transform.multiply(def.frame.inverse()) : inst.transform;
     group = inst.id;
+    inherited = inst.material ?? inherited;
   }
   const offset = num(a.offset, 'offset', { min: 0, optional: true }) ?? 0;
   const limit = num(a.limit, 'limit', { min: 1, max: 2000, optional: true }) ?? 500;
@@ -443,6 +459,7 @@ function getGeometry(host: AgentHost, a: Args): ToolResult {
   const out = page.map((f) => ({
     id: f.id,
     normal: vec(toWorld.applyDir(f.normal).normalize()),
+    material: f.material,
     loops: f.loops.map((loop) =>
       loop.map((v) => {
         used.set(v.id, v.pos);
@@ -467,6 +484,7 @@ function getGeometry(host: AgentHost, a: Args): ToolResult {
       total_faces: faces.length,
       total_vertices: mesh.vertices.size,
       offset,
+      inherited_material: inherited,
       faces: out,
       vertices: [...used].sort((x, y) => x[0] - y[0]).map(([id, p]) => [id, ...vec(toWorld.apply(p))]),
       vertex_format: '[id, x, y, z] in world mm',
@@ -983,6 +1001,50 @@ function erase(host: AgentHost, a: Args): ToolResult {
   return done('Erased.', report);
 }
 
+function listPalette(): ToolResult {
+  return {
+    data: {
+      colours: PALETTE.map((c) => ({ id: c.id, name: c.name, hex: c.hex })),
+      finishes: FINISHES,
+      material_ids: 'A material id is the colour id for matte ("red") or "<colour id>:satin" ("red:satin"). null means no material (the default look).',
+      rules:
+        "A face's own material wins; else the innermost painted group/component around it; else the default. Painting a group/component from outside colours the instance (copies can differ); painting faces inside a component colours every copy. Edges have no colour.",
+    },
+  };
+}
+
+function paint(host: AgentHost, a: Args): ToolResult {
+  if (typeof a.color !== 'string' || !a.color.trim()) throw new AgentError('color must be a colour name or id, e.g. "red", "Sky Blue" or "red:satin" ("default" clears).');
+  let finish: Finish | undefined;
+  if (a.finish !== undefined) {
+    if (!FINISHES.includes(a.finish as Finish)) throw new AgentError(`finish must be one of ${FINISHES.join(', ')}.`);
+    finish = a.finish as Finish;
+  }
+  const suffix = a.color.split(':')[1]?.trim();
+  if (suffix !== undefined && !FINISHES.includes(suffix as Finish)) throw new AgentError(`Unknown finish "${suffix}": use ${FINISHES.join(' or ')}.`);
+  const material = parseMaterial(a.color, finish);
+  if (material === undefined) {
+    throw new AgentError(`Unknown colour "${a.color}". Colours: ${PALETTE.map((c) => c.id).join(', ')} (list_palette has names and hex). Use "default" to clear.`);
+  }
+  const t = targetsArg(host, a.targets === 'selection' ? undefined : a.targets);
+  if (t.faces.length + t.instances.length === 0) throw new AgentError('Edges have no colour: give faces or groups/components to paint.');
+  // Faces and instances of the context both live in the active mesh, so the default scope is enough.
+  const { result, report } = edit(host, 'paint', (m) => ({
+    faces: paintFaces(t.ids.faceIds.map((id) => m.faces.get(id)).filter((f): f is Face => !!f), material),
+    groups: paintInstances(t.ids.instanceIds.map((id) => m.instances.get(id)).filter((i): i is Instance => !!i), material),
+  }));
+  const name = material ? getMaterial(material)!.name : 'the default colour';
+  const what = [result.faces ? `${result.faces} face${result.faces === 1 ? '' : 's'}` : '', result.groups ? `${result.groups} group${result.groups === 1 ? '' : 's'}` : '']
+    .filter(Boolean)
+    .join(' and ');
+  return done(material ? `Painted ${what || 'nothing'} ${name}.` : `Cleared the colour of ${what || 'nothing'}.`, report, {
+    material,
+    material_name: material ? name : null,
+    painted: result,
+    ...(t.edges.length ? { ignored_edges: t.edges.length } : {}),
+  });
+}
+
 function setView(host: AgentHost, a: Args): ToolResult {
   if (!host.view) throw new AgentError('Changing the camera needs the app window.');
   const view = a.view === undefined ? undefined : oneOf(a.view, 'view', ['iso', 'top', 'bottom', 'front', 'back', 'left', 'right'] as const, 'iso');
@@ -1004,7 +1066,7 @@ function redo(host: AgentHost): ToolResult {
   return { data: { message: name ? `Redid ${name}.` : 'Nothing to redo.', redone: name, undo: host.model.undoName, redo: host.model.redoName } };
 }
 
-/** Every agent tool: which access mode it needs, and its handler. Mirrors mcp/catalog.mjs. */
+/** Every agent tool: which access mode it needs, and its handler. Mirrors packages/mcp/src/catalog.mjs. */
 export const HANDLERS: Record<string, { access: 'read' | 'edit'; run: Handler }> = {
   get_status: { access: 'read', run: getStatus },
   get_model_summary: { access: 'read', run: getModelSummary },
@@ -1014,6 +1076,7 @@ export const HANDLERS: Record<string, { access: 'read' | 'edit'; run: Handler }>
   screenshot: { access: 'read', run: screenshot },
   get_printability: { access: 'read', run: printability },
   export_stl: { access: 'read', run: exportStl },
+  list_palette: { access: 'read', run: listPalette },
   select: { access: 'edit', run: select },
   edit_context: { access: 'edit', run: editContextTool },
   draw_rectangle: { access: 'edit', run: drawRectangle },
@@ -1033,6 +1096,7 @@ export const HANDLERS: Record<string, { access: 'read' | 'edit'; run: Handler }>
   follow_me: { access: 'edit', run: followMeTool },
   add_thread: { access: 'edit', run: threadTool },
   erase: { access: 'edit', run: erase },
+  paint: { access: 'edit', run: paint },
   set_view: { access: 'edit', run: setView },
   undo: { access: 'edit', run: undo },
   redo: { access: 'edit', run: redo },
