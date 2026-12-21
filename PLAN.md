@@ -576,9 +576,22 @@ Measurements box wired to the parser. Deploy instructions.
   by a dev-only Vite middleware; Origin and loopback Host checks). The page side `src/agent/`
   is lazy-loaded once Agent access is on (Off / Read only / Read + edit, localStorage, default Off).
   29 tools from `mcp/catalog.mjs`, handlers on Model/Selection, each edit one `Agent: <tool>` undo step.
-  Production builds leave it out unless built with `VITE_AGENT_BRIDGE=1`. See docs/mcp.md.
+  (Moved to `packages/mcp/` for the hosted app, below.) See docs/mcp.md.
 - Not yet: file open/save, STL import, print helpers, Solid Inspector fixes, Intersect Faces and guides
   for agents; per-session identity in the Agent log; screenshots including the 2D overlay.
+
+#### Agent access for the hosted app ✅
+- The MCP server is the standalone package `shapeup3d-mcp` (`packages/mcp/`, MIT, node >= 20), bundled
+  to one file with no runtime dependencies (`npm run pack:mcp`; ~100 kB tarball). Not published yet.
+  The repo's `.mcp.json` runs the same source via `mcp/server.mjs`.
+- Hosted pages pair instead of reading the token file: an 8-char Crockford code per bridge start (stderr,
+  `pairing_info` tool, `get_status`), typed into **Agent > Connect to local agent** (port remembered,
+  code never); 5 wrong codes lock for 60 s; one page at a time. Origin allowlist: `HOSTED_ORIGINS`
+  (placeholder until deploy) + the dev server + `--allow-origin` / `SHAPEUP_ORIGINS`. Protocol number in
+  hello/welcome = package major version; mismatches say what to update.
+- Production builds now include Agent access (lazy chunk, Off by default; `VITE_AGENT_BRIDGE=0` drops it).
+- To do at deploy: set `HOSTED_ORIGINS`, publish the package. Not tested: Chrome/Firefox/Safari from a
+  real https origin (Edge tested from another local origin). Future: a VPS relay or WebMCP (docs/mcp.md).
 
 #### Camera navigation ✅
 - Problem (measured, docs/camera.md): pivots on far ground (up to 50 × the focus distance) or

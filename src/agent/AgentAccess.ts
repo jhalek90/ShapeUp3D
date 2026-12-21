@@ -114,8 +114,11 @@ export class AgentAccess {
         this.host,
         () => this.mode,
         (state, detail) => {
+          const was = this.state;
           this.state = state;
           this.detail = detail;
+          // Say it once when it connects or is refused (the pairing hint would linger otherwise).
+          if (state !== was && (state === 'connected' || state === 'refused')) this.status(detail);
           this.render();
         },
         (entry) => this.logged(entry),
@@ -309,9 +312,9 @@ function troubleshooting(refusal: Refusal | null, connected: boolean, port: stri
     return el;
   };
   const lead: Partial<Record<Refusal, HTMLElement>> = {
-    bad_code: p('That code was wrong. Each bridge start makes a new code: ask your agent "what is the ShapeUp3d pairing code?", or read it in the bridge output.'),
+    bad_code: p('Each bridge start makes a new code: ask your agent "what is the ShapeUp3d pairing code?", or read it in the bridge output.'),
     locked: p('Too many wrong codes: the bridge waits 60 s before it accepts another try.'),
-    origin: p(`The bridge doesn't accept pages from ${location.origin}. If you trust this address, add it to the bridge:`, `${BRIDGE_COMMAND} --allow-origin ${location.origin}`),
+    origin: p('To allow this address, start the bridge (in your agent\'s MCP config) as:', `${BRIDGE_COMMAND} --allow-origin ${location.origin}`),
     protocol: p('The bridge and this page are different versions. Update the bridge (npx shapeup3d-mcp@latest) or reload the page.'),
     session: p('This page was unpaired: another page paired, or the bridge restarted. Enter the current code.'),
     blocked: p('This browser blocks pages on https from talking to ws://127.0.0.1. Chrome, Edge and Firefox allow it; Safari may not. Use one of those, or run ShapeUp3d locally (npm run dev).'),
