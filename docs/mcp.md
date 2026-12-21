@@ -80,9 +80,10 @@ group; ids inside it are its own. Ids stay stable within a session, through undo
 | Tool | Mode | What it does |
 | --- | --- | --- |
 | `get_status` | read | version, connected, access mode, file name, unsaved, units, edit context, undo/redo names, active tool |
-| `get_model_summary` | read | counts; group/component tree (id, name, kind, transform, world bounds, watertight, volume); guides |
-| `get_selection` | read | selected faces (area, normal, centroid), edges (length, endpoints), groups (bounds, solid); counts |
-| `get_geometry` | read | paged vertices + faces (vertex-id loops) of the context or a group, world mm; `truncated`/`next_offset` |
+| `get_model_summary` | read | counts; group/component tree (id, name, kind, transform, material, world bounds, watertight, volume); guides; `materials` in use |
+| `get_selection` | read | selected faces (area, normal, centroid, material), edges (length, endpoints), groups (material, bounds, solid); counts |
+| `get_geometry` | read | paged vertices + faces (material, vertex-id loops) of the context or a group, world mm; `inherited_material`; `truncated`/`next_offset` |
+| `list_palette` | read | the 32 colours (id, name, hex), finishes, how material ids are formed |
 | `measure` | read | distance/angle between points, vertices, edges, faces (or the two selected things) |
 | `screenshot` | read | PNG of the viewport, optionally from a standard view zoomed to extents/selection; camera restored after |
 | `get_printability` | read | per-part watertight/volume; optional wall-thickness and overhang (best of 6 orientations) |
@@ -98,6 +99,7 @@ group; ids inside it are its own. Ids stay stable within a session, through undo
 | `follow_me` | edit | sweep a profile along edges, a face outline, or revolve about an axis |
 | `add_thread` | edit | ISO metric thread in a round hole (internal) or on a boss/rod (external): size `M10` / `M10x1.25`, hand, clearance (default 0.2), length, start, chamfer, runout |
 | `erase` | edit | faces, edges, groups |
+| `paint` | edit | colour faces and groups/components (or the selection) with a palette colour and finish, or clear it |
 | `set_view` | edit | the user's camera: standard view, projection, zoom |
 | `undo`, `redo` | edit | the app's own history |
 
@@ -111,6 +113,15 @@ else the selection, else the only round hole/boss in the context. Its undo step 
 and it returns `thread` (label, kind, hand, clearance, finished `major`/`minor`, length, turns, triangles)
 and `volume_change`. Example: `{ "size": "M10", "clearance": 0.2, "chamfer": 0.75 }` threads a 10 mm
 through-hole as M10x1.5 internal with a lead-in countersink.
+
+**Colours.** A material id is a palette colour id for matte (`"red"`) or `"<id>:satin"` (`"red:satin"`);
+`null` is no material (the default white/blue-grey look). `paint` takes `targets` (`{ faces, groups }`, or
+`"selection"`, the default), `color` (a name or id such as `"Sky Blue"`/`"sky-blue"`, a material id, or `"default"`
+to clear) and optional `finish` (`matte`/`satin`); it returns `material` and `painted: { faces, groups }` as one undo
+step `Agent: paint`. Which colour a face shows: its own material wins, else the innermost painted group/component
+around it, else the default. Painting a group/component from outside sets the instance's material (copies can
+differ); painting faces inside a component colours every copy. Edges have no colour. In `get_geometry`, faces with
+`material: null` show `inherited_material`. STL export ignores colours.
 
 **Gotcha:** faces drawn on the ground plane face **down** (as in SketchUp), so pulling one up is a
 negative `push_pull` distance. Check `new_faces[].normal`.
@@ -139,7 +150,8 @@ script execution.
 
 - `src/agent/handlers.test.ts`: every read tool on a sample model; every edit tool against a headless
   `Model` (expected change, `mesh.validate()`, one undo step named `Agent: <tool>`); access gating; plain
-  errors for bad ids and arguments; refused booleans on non-solids; rate limiting.
+  errors for bad ids and arguments; refused booleans on non-solids; rate limiting; painting faces, groups and
+  the selection, clearing, unknown colours, `list_palette`, and materials in the read tools.
 - `src/agent/protocol.test.ts`: message decode/encode, size caps, access checks.
 - `mcp/bridge.test.ts`: a real MCP client and server in-process, a bridge on a test port, and a fake app
   connecting like the page (Origin + token) and running the real handlers. It covers catalog/handler

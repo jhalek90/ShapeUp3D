@@ -257,6 +257,90 @@ describe('agent edit tools', () => {
   });
 });
 
+describe('agent colours', () => {
+  it('list_palette is read-only and lists 32 colours', async () => {
+    const { ok } = setup('read');
+    const p = await ok('list_palette');
+    expect(p.colours).toHaveLength(32);
+    expect(p.colours[0]).toEqual({ id: 'white', name: 'White', hex: '#ffffff' });
+    expect(p.finishes).toEqual(['matte', 'satin']);
+  });
+
+  it('paints faces, groups and the selection; clears with default; one undo step each', async () => {
+    const { ok, model } = setup();
+    await box(ok);
+    const faces = [...model.active.faces.values()];
+    const top = faces.find((f) => f.normal.z > 0.9)!;
+    const side = faces.find((f) => f.normal.x > 0.9)!;
+
+    const r = await ok('paint', { targets: { faces: [top.id] }, color: 'Sky Blue' });
+    expect(r).toMatchObject({ material: 'sky-blue', painted: { faces: 1, groups: 0 }, undo_name: 'Agent: paint', valid: true });
+    expect(top.material).toBe('sky-blue');
+    await ok('paint', { targets: { faces: [side.id] }, color: 'red:satin' });
+    expect(side.material).toBe('red:satin');
+    await ok('paint', { targets: { faces: [side.id] }, color: 'red', finish: 'satin' });
+    expect(model.undoName).toBe('Agent: paint');
+
+    // get_geometry and get_selection show each face's own material.
+    const geo = await ok('get_geometry');
+    expect(geo.faces.find((f: Data) => f.id === top.id).material).toBe('sky-blue');
+    expect(geo.faces.find((f: Data) => f.id === side.id).material).toBe('red:satin');
+    expect(geo.faces.filter((f: Data) => f.material === null)).toHaveLength(4);
+    expect(geo.inherited_material).toBeNull();
+    await ok('select', { faces: [top.id] });
+    expect((await ok('get_selection')).faces[0].material).toBe('sky-blue');
+
+    // Clear with "default", then undo brings the colour back.
+    expect((await ok('paint', { targets: 'selection', color: 'default' })).material).toBeNull();
+    expect(top.material).toBeNull();
+    await ok('undo');
+    expect(model.active.faces.get(top.id)!.material).toBe('sky-blue');
+
+    // A group: instance-level material, faces inside keep theirs.
+    await ok('select', { mode: 'all' });
+    const g = (await ok('make_group', {})).group_id;
+    await ok('select', { groups: [g] });
+    const pg = await ok('paint', { targets: 'selection', color: 'green' });
+    expect(pg.painted).toEqual({ faces: 0, groups: 1 });
+    expect(model.active.instances.get(g)!.material).toBe('green');
+    expect((await ok('get_selection')).groups[0].material).toBe('green');
+    const sum = await ok('get_model_summary');
+    expect(sum.groups[0].material).toBe('green');
+    expect(sum.materials).toEqual(
+      expect.arrayContaining([
+        { material: 'green', faces: 0, instances: 1 },
+        { material: 'sky-blue', faces: 1, instances: 0 },
+        { material: 'red:satin', faces: 1, instances: 0 },
+      ]),
+    );
+    const inGroup = await ok('get_geometry', { group_id: g });
+    expect(inGroup.inherited_material).toBe('green');
+    expect(inGroup.faces.filter((f: Data) => f.material === 'sky-blue')).toHaveLength(1);
+
+    // Painting again with the same colour changes nothing.
+    expect((await ok('paint', { targets: { groups: [g] }, color: 'Green' })).changed).toBe(false);
+  });
+
+  it('rejects unknown colours, bad finishes, edge-only targets and read-only access', async () => {
+    const { ok, call, model, setMode } = setup();
+    await box(ok);
+    const f = [...model.active.faces.values()][0]!;
+    const e = [...model.active.edges.values()][0]!;
+    const v = model.version;
+    const bad = await call('paint', { targets: { faces: [f.id] }, color: 'chartreuse' });
+    expect(bad.error).toMatch(/Unknown colour "chartreuse".*sky-blue/);
+    expect((await call('paint', { targets: { faces: [f.id] }, color: 'red:glossy' })).error).toMatch(/Unknown finish/);
+    expect((await call('paint', { targets: { faces: [f.id] }, color: 'red', finish: 'gloss' })).error).toMatch(/finish must be/);
+    expect((await call('paint', { targets: { edges: [e.id] }, color: 'red' })).error).toMatch(/Edges have no colour/);
+    expect((await call('paint', { targets: 'selection', color: 'red' })).error).toMatch(/Nothing is selected/);
+    expect((await call('paint', { targets: { faces: [f.id] } })).error).toMatch(/color must be/);
+    setMode('read');
+    expect((await call('paint', { targets: { faces: [f.id] }, color: 'red' })).error).toMatch(/Read only/);
+    expect(model.version).toBe(v);
+    expect(f.material).toBeNull();
+  });
+});
+
 describe('agent errors and access', () => {
   it('refuses edit tools in read-only mode, allows reads', async () => {
     const { call, model, setMode } = setup('read');
