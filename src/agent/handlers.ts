@@ -262,6 +262,10 @@ function edit<T>(host: AgentHost, tool: string, fn: (mesh: Mesh, model: Model) =
     valid: problems.length === 0,
     ...(problems.length ? { problems: problems.slice(0, 10) } : {}),
     context: { ...solidJSON(m) },
+    new_faces: created.faces.slice(0, 50).map((id) => {
+      const f = m.faces.get(id)!;
+      return { id, normal: vec(f.normal), area: r4(faceArea(f)) };
+    }),
     new_groups: created.groups.map((id) => {
       const inst = m.instances.get(id)!;
       return { ...groupJSON(model, inst), ...solidJSON(model.definitions.get(inst.definition)!.mesh) };

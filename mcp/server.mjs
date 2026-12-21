@@ -8,11 +8,21 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { createBridge, DEFAULT_ORIGINS, DEFAULT_PORT } from './bridge.mjs';
 import { TOOLS } from './catalog.mjs';
+
+// The SDK and ws are root devDependencies (worktrees reach them through the linked
+// node_modules). Say plainly what to do if they aren't installed yet.
+let Server, StdioServerTransport, CallToolRequestSchema, ListToolsRequestSchema, createBridge, DEFAULT_ORIGINS, DEFAULT_PORT;
+try {
+  ({ Server } = await import('@modelcontextprotocol/sdk/server/index.js'));
+  ({ StdioServerTransport } = await import('@modelcontextprotocol/sdk/server/stdio.js'));
+  ({ CallToolRequestSchema, ListToolsRequestSchema } = await import('@modelcontextprotocol/sdk/types.js'));
+  ({ createBridge, DEFAULT_ORIGINS, DEFAULT_PORT } = await import('./bridge.mjs'));
+} catch (err) {
+  if (err?.code !== 'ERR_MODULE_NOT_FOUND') throw err;
+  process.stderr.write(`[shapeup3d] Missing packages (${err.message.split('\n')[0]}). Run "npm install" in the ShapeUp3d repo folder, then restart the agent session.\n`);
+  process.exit(1);
+}
 
 export const SERVER_VERSION = '0.1.0';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');

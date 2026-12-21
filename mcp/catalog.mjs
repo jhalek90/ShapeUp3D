@@ -170,7 +170,8 @@ export const TOOLS = [
   {
     name: 'push_pull',
     access: 'edit',
-    description: 'Push/Pull a face by distance mm along its normal (positive = outward). keep_base leaves the original face (Ctrl in the tool).',
+    description:
+      'Push/Pull a face by distance mm along its normal (positive = the way the face points). Faces drawn on the ground (z = 0) face down, as in SketchUp, so pulling one up is a negative distance: check new_faces[].normal in the draw result. keep_base leaves the original face (Ctrl in the tool).',
     inputSchema: obj({ face: { type: 'integer' }, distance: { type: 'number' }, keep_base: { type: 'boolean' } }, ['face', 'distance']),
   },
   {
