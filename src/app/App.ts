@@ -63,8 +63,8 @@ import type { AgentHost, StandardViewName, ZoomMode } from '../agent/handlers';
 
 const APP_VERSION = '0.0.1';
 
-/** Characters that start typing into the Measurements box. */
-const MEASUREMENT_START = /^[0-9.,;'"\-+/x*]$/;
+/** Characters that start typing into the Measurements box ([ and < start a Move point / vector). */
+const MEASUREMENT_START = /^[0-9.,;'"\-+/x*[<]$/;
 
 export class App {
   readonly format: LengthFormat = { unit: 'mm', precision: 2 };

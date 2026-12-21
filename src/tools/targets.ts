@@ -2,6 +2,7 @@ import type { Transform } from '../core/affine';
 import { copyInstance } from '../core/groups';
 import type { Edge, Face, Instance, Mesh } from '../core/Mesh';
 import type { Model } from '../core/Model';
+import { snapExclusion, type SnapExclusion } from '../core/scene';
 import { copyGeometry, transformVertices, verticesOf } from '../core/transform';
 import type { ToolContext, ToolPointerEvent } from './Tool';
 
@@ -45,6 +46,20 @@ export function transformTargets(model: Model, mesh: Mesh, targets: Targets, t: 
     if (faces.length || edges.length) transformVertices(mesh, verticesOf(faces, edges), map);
     for (const inst of instances) inst.transform = t.multiply(inst.transform);
   }
+}
+
+/** What snapping must ignore while `targets` move: their vertices and their instances. */
+export function movingExclusion(mesh: Mesh, targets: Targets): SnapExclusion {
+  const { faces, edges } = resolveTargets(mesh, targets);
+  return snapExclusion(mesh, verticesOf(faces, edges), targets.instanceIds);
+}
+
+/** The first locked group/component among the targets, by name (moving it would be refused). */
+export function lockedTarget(model: Model, mesh: Mesh, targets: Targets): string | null {
+  for (const inst of resolveTargets(mesh, targets).instances) {
+    if (inst.locked) return model.definitions.get(inst.definition)?.name ?? 'A group';
+  }
+  return null;
 }
 
 /** Highlights what the tool would act on when nothing is selected. */

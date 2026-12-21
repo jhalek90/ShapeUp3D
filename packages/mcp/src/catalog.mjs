@@ -191,8 +191,9 @@ export const TOOLS = [
   {
     name: 'move',
     access: 'edit',
-    description: 'Moves (or copies, copy: true) targets by vector mm. Loose geometry stretches connected faces, like the Move tool.',
-    inputSchema: obj({ targets, vector: point, copy: { type: 'boolean' } }, ['vector']),
+    description:
+      'Moves (or copies, copy: true) targets by vector mm, or by to − from to align features: from is a point on the targets (e.g. a corner), to is where it lands (e.g. another part\'s corner), both world mm. Loose geometry stretches connected faces, like the Move tool.',
+    inputSchema: obj({ targets, vector: point, from: point, to: point, copy: { type: 'boolean' } }),
   },
   {
     name: 'rotate',

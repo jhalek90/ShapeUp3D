@@ -795,10 +795,17 @@ function pushPullTool(host: AgentHost, a: Args): ToolResult {
 
 function move(host: AgentHost, a: Args): ToolResult {
   const t = targetsArg(host, a.targets);
-  const v = point(a.vector, 'vector');
+  // Either a vector, or a from point on the targets and the to point it lands on (align).
+  const align = a.from !== undefined || a.to !== undefined;
+  if (align && a.vector !== undefined) throw new AgentError('Give either vector, or from and to, not both.');
+  if (align && (a.from === undefined || a.to === undefined)) throw new AgentError('from and to go together: the targets move by to − from.');
+  if (!align && a.vector === undefined) throw new AgentError('Give vector [x, y, z], or from and to points.');
+  const ends = align ? { from: point(a.from, 'from'), to: point(a.to, 'to') } : null;
+  const v = ends ? ends.to.sub(ends.from) : point(a.vector, 'vector');
   const copy = bool(a.copy);
   const { report } = edit(host, 'move', (m, model) => transformTargets(model, m, t.ids, Transform.translation(v), copy));
-  return done(`${copy ? 'Copied' : 'Moved'} by [${vec(v).join(', ')}] mm.`, report);
+  const how = ends ? ` (from [${vec(ends.from).join(', ')}] to [${vec(ends.to).join(', ')}])` : '';
+  return done(`${copy ? 'Copied' : 'Moved'} by [${vec(v).join(', ')}] mm${how}.`, report);
 }
 
 function rotate(host: AgentHost, a: Args): ToolResult {

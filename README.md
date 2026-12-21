@@ -101,8 +101,14 @@ For a hosted copy of the app, users run the bridge on their own machine instead:
   - Overhang Check…: for a print direction (±X/±Y/±Z up, or the selected face down on the bed) shades faces
     leaning out more than the limit (default 45° from vertical) orange, reports the support and bed areas,
     and ranks the six axis orientations by the support they need.
-- `M` Move: moves the selection (or what's under the cursor). Tap Ctrl to copy;
-  after a copy type `x5` for an array or `/5` to divide.
+- `M` Move: moves the selection (or what's under the cursor). Click a point on the part to move *from* (it snaps
+  to endpoints, midpoints, edges, faces, centres and axes and stays marked "From: …"), then click the point to move
+  it *to*: the part moves by exactly that vector, so two snapped points land on each other (e.g. one cube's corner
+  onto another's corner). While moving, the part itself isn't a snap target (a copy may snap to its original).
+  With nothing selected, the first click picks what's under the cursor and sets the from point at once.
+  After the first click type a distance (`25`, along the cursor direction), a vector (`10,20,5`) or a point for the
+  from point to go to (`[10,20,5]`). Arrow keys lock an axis, Esc cancels (the selection stays), one undo step.
+  Tap Ctrl to copy; after a copy type `x5` for an array or `/5` to divide. Locked groups refuse to move.
 - Edit → Cut / Copy / Paste (`Ctrl+X` / `Ctrl+C` / `Ctrl+V`): Paste hangs the copy on the cursor (snapping,
   arrow-key axis locks and a typed distance work as in Move; click or Enter places it, Esc cancels).
   `Ctrl+Shift+V` pastes in place. Component copies stay copies of the same component (Paste as Unique gives

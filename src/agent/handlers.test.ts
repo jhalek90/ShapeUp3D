@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Selection } from '../app/Selection';
+import { Vec3 } from '../core/math';
 import { Model } from '../core/Model';
 import { analyzeMesh, isWatertight } from '../core/solid';
 import { loadManifold } from '../solids/manifold';
@@ -184,6 +185,22 @@ describe('agent edit tools', () => {
     const moved = await ok('move', { targets: { groups: [g] }, vector: [0, 0, 50], copy: true });
     expect(moved.created.groups).toHaveLength(1);
     expect(model.active.instances.size).toBe(3);
+  });
+
+  it('move aligns a from point onto a to point (corner to corner)', async () => {
+    const { ok, call, model } = setup();
+    await box(ok);
+    const a = (await ok('make_group', { targets: { faces: [...model.active.faces.keys()] } })).group_id;
+    await box(ok, 20, 10, 5, [40.25, 13.5, 0]);
+    const loose = [...model.active.faces.keys()];
+    await ok('make_group', { targets: { faces: loose } });
+    const r = await ok('move', { targets: { groups: [a] }, from: [20, 10, 5], to: [40.25, 13.5, 5] });
+    expect(r.undo_name).toBe('Agent: move');
+    const t = model.active.instances.get(a)!.transform;
+    expect(t.apply(new Vec3(20, 10, 5)).distanceTo(new Vec3(40.25, 13.5, 5))).toBeLessThan(1e-9);
+    expect((await call('move', { targets: { groups: [a] }, from: [0, 0, 0] })).error).toMatch(/from and to go together/);
+    expect((await call('move', { targets: { groups: [a] }, from: [0, 0, 0], to: [1, 0, 0], vector: [1, 0, 0] })).error).toMatch(/either vector/);
+    expect((await call('move', { targets: { groups: [a] } })).error).toMatch(/Give vector/);
   });
 
   it('groups, explodes, erases and selects', async () => {
