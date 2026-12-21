@@ -16,7 +16,7 @@ const IMPORT_SCALE: Record<ImportUnit, number> = { mm: 1, cm: 10, m: 1000, in: 2
 
 /** Hidden instances (if the model marks any) are left out of exports by default; locked ones still print. */
 function isHidden(inst: Instance): boolean {
-  return (inst as Instance & { hidden?: boolean }).hidden === true;
+  return inst.hidden === true;
 }
 
 /**
