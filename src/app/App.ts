@@ -78,7 +78,7 @@ export class App {
   readonly solids: SolidController;
   readonly inspector: InspectorController;
   readonly print: PrintController;
-  /** Agent access (MCP bridge); null in production builds unless enabled at build time. */
+  /** Agent access (MCP bridge); null only in builds made with VITE_AGENT_BRIDGE=0. */
   readonly agent: AgentAccess | null = null;
 
   constructor() {
@@ -108,8 +108,8 @@ export class App {
       (dx, dy, phase) => nav.cubeOrbit(dx, dy, phase),
     );
     this.viewport.widgets.push(cube);
-    // Written out (not a helper call) so production builds drop the agent code entirely.
-    if (import.meta.env.DEV || import.meta.env.VITE_AGENT_BRIDGE === '1') this.agent = new AgentAccess(this.agentHost(), byId('statusbar'), (text) => this.statusBar.setHint(text));
+    // Written out (not a helper call) so builds with VITE_AGENT_BRIDGE=0 drop the agent code entirely.
+    if (import.meta.env.DEV || import.meta.env.VITE_AGENT_BRIDGE !== '0') this.agent = new AgentAccess(this.agentHost(), byId('statusbar'), (text) => this.statusBar.setHint(text));
     const overlay = new Overlay(byId('viewport'), this.camera);
     this.viewport.afterRender.push(() => {
       overlay.begin();

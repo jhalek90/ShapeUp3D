@@ -1,0 +1,39 @@
+{
+  "name": "shapeup3d-mcp",
+  "version": "1.0.0",
+  "description": "Local MCP server that lets AI agents (Claude Code, Claude Desktop, other MCP clients) see and edit the model open in the ShapeUp3d browser 3D modeler, over a paired loopback connection.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "shapeup3d-mcp": "dist/shapeup3d-mcp.mjs"
+  },
+  "files": [
+    "dist/shapeup3d-mcp.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "shapeup3d",
+    "3d",
+    "cad",
+    "3d-printing"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jhalek90/ShapeUp3D.git",
+    "directory": "packages/mcp"
+  },
+  "scripts": {
+    "build": "vite build --config vite.config.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "ws": "8.23.4"
+  }
+}

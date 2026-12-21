@@ -25,7 +25,12 @@ Coding agents working in this repo (Claude Code reads `.mcp.json`) can see the m
 dev server: the model, your selection, screenshots and printability. In Read + edit mode they can also
 draw, push/pull, run booleans and so on, each as an undo step. Switch it on in the **Agent** menu
 (Off / Read only / Read + edit; default Off). The status bar shows when an agent is connected, and the
-Agent log lists its calls. Run `npm install` once after pulling. Details: [docs/mcp.md](docs/mcp.md).
+Agent log lists its calls. Run `npm install` once after pulling.
+
+For a hosted copy of the app, users run the bridge on their own machine instead: add it to the agent
+(`claude mcp add shapeup3d -- npx -y shapeup3d-mcp`), ask the agent for the pairing code, and enter it in
+**Agent > Connect to local agent**. The model stays on their computer. The package lives in
+[packages/mcp](packages/mcp). Details: [docs/mcp.md](docs/mcp.md).
 
 ## Controls (so far)
 

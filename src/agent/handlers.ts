@@ -21,7 +21,7 @@ import { addThread, COARSE_PITCH, DEFAULT_CLEARANCE, DEFAULT_SEGMENTS, describeT
 import { transformTargets, type Targets } from '../tools/targets';
 import type { Selection } from '../app/Selection';
 
-// The agent tools, one handler per tool in mcp/catalog.mjs. They work on the model and
+// The agent tools, one handler per tool in packages/mcp/src/catalog.mjs. They work on the model and
 // selection only (plus an optional view for screenshots/camera), so they run in Node
 // tests without a browser. Every model change goes through model.transact as one undo
 // step named "Agent: <tool>". Ids are those of the current edit context, as in the app.
@@ -1066,7 +1066,7 @@ function redo(host: AgentHost): ToolResult {
   return { data: { message: name ? `Redid ${name}.` : 'Nothing to redo.', redone: name, undo: host.model.undoName, redo: host.model.redoName } };
 }
 
-/** Every agent tool: which access mode it needs, and its handler. Mirrors mcp/catalog.mjs. */
+/** Every agent tool: which access mode it needs, and its handler. Mirrors packages/mcp/src/catalog.mjs. */
 export const HANDLERS: Record<string, { access: 'read' | 'edit'; run: Handler }> = {
   get_status: { access: 'read', run: getStatus },
   get_model_summary: { access: 'read', run: getModelSummary },

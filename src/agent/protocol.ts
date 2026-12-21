@@ -1,9 +1,10 @@
 import { AgentError, HANDLERS, type AccessMode, type AgentHost } from './handlers';
 
-// The page's side of the bridge protocol (mcp/bridge.mjs is the other side): JSON text
-// messages, { t: 'hello' | 'welcome' | 'bye' | 'call' | 'result', ... }. Calls are
-// checked here before any handler runs: size, access mode, rate.
+// The page's side of the bridge protocol (packages/mcp/src/bridge.mjs is the other side):
+// JSON text messages, { t: 'hello' | 'welcome' | 'bye' | 'call' | 'result', ... }. Calls
+// are checked here before any handler runs: size, access mode, rate.
 
+/** Must equal PROTOCOL in packages/mcp/src/protocol.mjs (a test checks). */
 export const PROTOCOL = 1;
 /** Largest call message the page accepts. */
 export const MAX_CALL_BYTES = 512 * 1024;
@@ -19,7 +20,29 @@ export interface CallMessage {
   args: Record<string, unknown>;
 }
 
-export type IncomingMessage = CallMessage | { t: 'welcome'; protocol: number } | { t: 'bye'; reason: string };
+export type IncomingMessage =
+  | CallMessage
+  | { t: 'welcome'; protocol: number; version: string; session?: string }
+  | { t: 'bye'; code: string; reason: string };
+
+export interface HelloMessage {
+  t: 'hello';
+  role: 'app';
+  protocol: number;
+  app: Record<string, unknown>;
+  /** One of: the dev server's token, the user's pairing code, or the session from a pairing. */
+  token?: string;
+  code?: string;
+  session?: string;
+}
+
+/** What to tell the user if the bridge speaks another protocol; null if it matches. */
+export function protocolMismatch(bridgeProtocol: number): string | null {
+  if (bridgeProtocol === PROTOCOL) return null;
+  return bridgeProtocol < PROTOCOL || !Number.isFinite(bridgeProtocol)
+    ? `Your shapeup3d-mcp bridge is older than this page (protocol ${bridgeProtocol} vs ${PROTOCOL}). Update it: run npx shapeup3d-mcp@latest, then restart your agent session.`
+    : `This page is older than your shapeup3d-mcp bridge (protocol ${PROTOCOL} vs ${bridgeProtocol}). Reload the page to update it.`;
+}
 
 export interface ResultMessage {
   t: 'result';
@@ -47,12 +70,14 @@ export function decodeMessage(text: unknown): IncomingMessage | null {
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return null;
     return { t: 'call', id: m.id, tool: m.tool, args: args as Record<string, unknown> };
   }
-  if (m.t === 'welcome') return { t: 'welcome', protocol: Number(m.protocol) };
-  if (m.t === 'bye') return { t: 'bye', reason: String(m.reason ?? '') };
+  if (m.t === 'welcome') {
+    return { t: 'welcome', protocol: Number(m.protocol), version: typeof m.version === 'string' ? m.version.slice(0, 32) : '', ...(typeof m.session === 'string' ? { session: m.session } : {}) };
+  }
+  if (m.t === 'bye') return { t: 'bye', code: typeof m.code === 'string' ? m.code : '', reason: String(m.reason ?? '').slice(0, 500) };
   return null;
 }
 
-export function encodeMessage(msg: ResultMessage | { t: 'hello'; role: 'app'; token: string; protocol: number; app: Record<string, unknown> }): string {
+export function encodeMessage(msg: ResultMessage | HelloMessage): string {
   return JSON.stringify(msg);
 }
 
