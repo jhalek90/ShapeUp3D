@@ -15,6 +15,7 @@ import { checkBodies, MIN_BODIES, SOLID_NAMES, solidOperation, type SolidOp } fr
 import { edgesFromSelection, sharpEdges, treatTargets, DEFAULT_FILLET_SEGMENTS, type EdgeTarget } from '../solids/fillet';
 import { loadManifold } from '../solids/manifold';
 import { followMe, type FollowMeMode, type FollowMePath } from '../solids/sweep';
+import { addThread, COARSE_PITCH, DEFAULT_CLEARANCE, DEFAULT_SEGMENTS, describeThread, parseThreadSize, planThread, resolveWall, suggestNominal, threadLabel } from '../solids/thread';
 import { transformTargets, type Targets } from '../tools/targets';
 import type { Selection } from '../app/Selection';
 
@@ -902,6 +903,76 @@ async function followMeTool(host: AgentHost, a: Args): Promise<ToolResult> {
   return done(`Follow Me ${result.action} a sweep of ${r4(result.sweepVolume)} mm³.`, report);
 }
 
+async function threadTool(host: AgentHost, a: Args): Promise<ToolResult> {
+  const explicit = a.faces !== undefined || a.edges !== undefined;
+  const t = explicit ? targetsArg(host, { faces: a.faces, edges: a.edges }, false) : { faces: host.selection.faces, edges: host.selection.edges };
+  const faceIds = t.faces.map((f) => f.id);
+  const edgeIds = t.edges.map((e) => e.id);
+  const pick = (m: Mesh) =>
+    resolveWall(
+      m,
+      faceIds.map((id) => m.faces.get(id)!).filter(Boolean),
+      edgeIds.map((id) => m.edges.get(id)!).filter(Boolean),
+    );
+  let found: ReturnType<typeof resolveWall>;
+  try {
+    found = pick(host.model.active);
+  } catch (err) {
+    throw new AgentError((err as Error).message);
+  }
+  let nominal: number;
+  let pitch: number;
+  if (a.size !== undefined) {
+    if (typeof a.size !== 'string') throw new AgentError("size must be a string like 'M10' or 'M10x1.25'.");
+    const s = parseThreadSize(a.size);
+    if (s === null) throw new AgentError(`size "${a.size}" is not a thread size: use 'M10', 'M10x1.25' or diameter x pitch like '7x1'.`);
+    if (typeof s === 'string') throw new AgentError(s);
+    ({ nominal, pitch } = s);
+  } else {
+    nominal = num(a.diameter, 'diameter', { positive: true, max: 1000, optional: true }) ?? suggestNominal(found.wall);
+    const p = num(a.pitch, 'pitch', { positive: true, max: 50, optional: true }) ?? COARSE_PITCH[nominal];
+    if (p === undefined) throw new AgentError(`There is no standard coarse pitch for M${nominal}: pass pitch.`);
+    pitch = p;
+  }
+  const startArg = oneOf(a.start, 'start', ['auto', 'top', 'bottom'] as const, 'auto');
+  const opts = {
+    nominal,
+    pitch,
+    hand: oneOf(a.hand, 'hand', ['right', 'left'] as const, 'right'),
+    clearance: num(a.clearance, 'clearance', { min: 0, max: 2, optional: true }) ?? DEFAULT_CLEARANCE,
+    length: num(a.length, 'length', { positive: true, max: 1e4, optional: true }),
+    start: startArg === 'top' ? ('max' as const) : startArg === 'bottom' ? ('min' as const) : found.end,
+    chamferStart: num(a.chamfer, 'chamfer', { min: 0, max: 100, optional: true }) ?? 0,
+    chamferEnd: num(a.chamfer_end, 'chamfer_end', { min: 0, max: 100, optional: true }) ?? 0,
+    runout: num(a.runout, 'runout', { min: 0, max: 1e3, optional: true }) ?? 0,
+    segments: Math.round(num(a.segments, 'segments', { min: 12, max: 96, optional: true }) ?? DEFAULT_SEGMENTS),
+  };
+  const label = threadLabel(nominal, pitch);
+  try {
+    planThread(found.wall, opts);
+  } catch (err) {
+    throw new AgentError((err as Error).message);
+  }
+  const api = await loadManifold();
+  // Picked again inside the transaction: the model may have changed while the engine loaded.
+  const { result, report } = edit(host, `Thread ${label}`, (m) => addThread(api, m, pick(m).wall, opts));
+  host.selection.clear();
+  return done(`${describeThread(result)}.`, report, {
+    thread: {
+      label: result.label,
+      kind: result.kind,
+      hand: result.hand,
+      clearance: r4(result.clearance),
+      major: r4(result.major),
+      minor: r4(result.minor),
+      length: r4(result.length),
+      turns: r4(result.turns),
+      triangles: result.triangles,
+    },
+    volume_change: r4(result.volumeChange),
+  });
+}
+
 function erase(host: AgentHost, a: Args): ToolResult {
   const t = targetsArg(host, a.targets);
   const { report } = edit(host, 'erase', (m) => {
@@ -960,6 +1031,7 @@ export const HANDLERS: Record<string, { access: 'read' | 'edit'; run: Handler }>
   boolean: { access: 'edit', run: booleanTool },
   fillet: { access: 'edit', run: filletTool },
   follow_me: { access: 'edit', run: followMeTool },
+  add_thread: { access: 'edit', run: threadTool },
   erase: { access: 'edit', run: erase },
   set_view: { access: 'edit', run: setView },
   undo: { access: 'edit', run: undo },

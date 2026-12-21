@@ -252,6 +252,30 @@ export const TOOLS = [
     ),
   },
   {
+    name: 'add_thread',
+    access: 'edit',
+    description:
+      "Cuts a real helical ISO metric thread into a round hole (internal) or forms one on a round boss/rod (external), as one undo step 'Agent: Thread M10x1.5'. " +
+      'Pick the wall by faces (any wall face) or a rim edge (the thread starts at that end), else the selection, else the only round hole/boss in the context. ' +
+      'Internal threads re-bore the hole to the minor diameter (D − 1.0825·P) and cut the groove to the major; clearance (default 0.2 mm, radial) makes internal threads larger and external smaller so printed parts fit. ' +
+      'Refused when the hole is shorter than 2 pitches or the wall around it is under 0.8 mm.',
+    inputSchema: obj({
+      faces: ids('Wall face'),
+      edges: ids('Rim edge'),
+      size: { type: 'string', description: "'M10' (coarse pitch), 'M10x1.25' (fine) or diameter x pitch like '7x1'. Default: the preset matching the hole/boss." },
+      diameter: { type: 'number', exclusiveMinimum: 0, description: 'Nominal diameter mm (instead of size).' },
+      pitch: { type: 'number', exclusiveMinimum: 0, description: 'Pitch mm (default the ISO coarse pitch).' },
+      hand: { type: 'string', enum: ['right', 'left'], description: 'Default right.' },
+      clearance: { type: 'number', minimum: 0, maximum: 2, description: 'Radial print clearance mm (default 0.2; 0 = nominal ISO sizes).' },
+      length: { type: 'number', exclusiveMinimum: 0, description: 'Thread length from the start end, mm (default the full depth).' },
+      start: { type: 'string', enum: ['auto', 'top', 'bottom'], description: 'Which end the thread starts at (default: an open end, the top one if both are).' },
+      chamfer: { type: 'number', minimum: 0, description: '45° lead-in chamfer at the start, mm (default 0).' },
+      chamfer_end: { type: 'number', minimum: 0, description: 'Chamfer where a full-length thread leaves the far open end, mm.' },
+      runout: { type: 'number', minimum: 0, description: 'Fade the thread out over this length at a far end inside the material, mm.' },
+      segments: { type: 'integer', minimum: 12, maximum: 96, description: 'Segments per turn (default 32).' },
+    }),
+  },
+  {
     name: 'follow_me',
     access: 'edit',
     description:

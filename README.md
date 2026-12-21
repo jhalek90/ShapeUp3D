@@ -68,6 +68,13 @@ Agent log lists its calls. Run `npm install` once after pulling. Details: [docs/
   material added, convex edges cut. Where three filleted edges meet at a corner it is rounded like a ball;
   chamfers meet in a mitre. A size too large for the neighbouring faces is refused with the largest that fits.
   Only edges between two faces of a closed solid work (loose and open edges are refused).
+- `J` Thread (toolbar / Tools menu): real helical ISO metric threads for 3D printing. Hover the wall or rim
+  edge of a round hole (internal thread) or a round boss/rod (external) and click, or select it and press
+  Enter. The size defaults to the matching preset (a 10 mm hole → M10x1.5); type `8` (M8), `10x1.25`, `7x1`,
+  and options: `0.15c` print clearance (default 0.2 mm, holes get larger and bolts smaller so printed
+  parts fit), `12L` length (default full depth), `0.5ch` lead-in chamfer, `1ro` runout, `lh` left-hand.
+  Tools → Thread Options… has the same as a form. The status bar shows the finished major/minor diameters.
+  Holes shorter than 2 pitches or with less than 0.8 mm of wall around the thread are refused.
 - **Print menu** (helpers for 3D printing; results are not saved in the file):
   - Offset Faces: move faces along their normals by a typed distance to tune a fit. Hover a face (a curved
     surface such as a bore is taken whole) and click, or select faces and press Enter. Negative moves faces
