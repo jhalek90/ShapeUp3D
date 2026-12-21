@@ -59,7 +59,7 @@ function viaText(p: ClipboardPayload): ClipboardPayload {
 }
 
 function paste(model: Model, p: ClipboardPayload, t = Transform.IDENTITY, unique = false) {
-  return model.transact('Paste', (m, mdl) => pastePayload(mdl, m, p, t, { source: mdl.documentId, unique }), { scope: 'all' });
+  return model.transact('Paste', (m, mdl) => pastePayload(mdl, m, p, t, { source: mdl.documentId, unique }));
 }
 
 describe('clipboard: copy and paste', () => {

@@ -152,7 +152,8 @@ export class PasteTool implements Tool {
     this.current = this.infer(this.last, true);
     const t = Transform.translation(this.current.point.sub(anchor));
     const source = this.ctx.model.documentId;
-    this.ctx.model.showPreview((m, model) => void pastePayload(model, m, job.payload, t, { source, unique: job.unique }), { scope: 'all' });
+    // Default scope: a paste changes only the active mesh and adds new definitions (none existing is edited).
+    this.ctx.model.showPreview((m, model) => void pastePayload(model, m, job.payload, t, { source, unique: job.unique }));
     if (this.start) this.ctx.setMeasurement('Distance', formatLength(this.current.point.distanceTo(this.start), this.ctx.format));
   }
 
@@ -164,7 +165,7 @@ export class PasteTool implements Tool {
     this.ctx.model.endPreview();
     let message: string;
     try {
-      const r = this.ctx.model.transact(job.unique ? 'Paste as Unique' : 'Paste', (m, model) => pastePayload(model, m, job.payload, t, { source: model.documentId, unique: job.unique }), { scope: 'all' });
+      const r = this.ctx.model.transact(job.unique ? 'Paste as Unique' : 'Paste', (m, model) => pastePayload(model, m, job.payload, t, { source: model.documentId, unique: job.unique }));
       const m = this.ctx.model.active;
       this.ctx.selection.set([
         ...r.faceIds.map((id) => m.faces.get(id)!).filter(Boolean),

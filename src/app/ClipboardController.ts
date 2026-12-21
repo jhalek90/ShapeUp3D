@@ -160,7 +160,7 @@ export class ClipboardController {
     }
     this.host.cancelTool();
     try {
-      const r = model.transact('Paste in Place', (m, mdl) => pastePayload(mdl, m, payload, Transform.IDENTITY, opts), { scope: 'all' });
+      const r = model.transact('Paste in Place', (m, mdl) => pastePayload(mdl, m, payload, Transform.IDENTITY, opts));
       const m = model.active;
       selection.set([
         ...r.faceIds.flatMap((id) => m.faces.get(id) ?? []),

@@ -1065,7 +1065,7 @@ function pasteTool(host: AgentHost, a: Args): ToolResult {
   const opts = { source: host.model.documentId, unique };
   const refused = checkPaste(host.model, p, opts);
   if (refused) throw new AgentError(refused);
-  const { result, report } = edit(host, 'paste', (m, model) => pastePayload(model, m, p, Transform.translation(shift), opts), 'all');
+  const { result, report } = edit(host, 'paste', (m, model) => pastePayload(model, m, p, Transform.translation(shift), opts));
   const m = host.model.active;
   host.selection.set([
     ...result.faceIds.flatMap((id) => m.faces.get(id) ?? []),

@@ -434,8 +434,9 @@ export function lockedContext(model: Model): string | null {
 }
 
 /**
- * Pastes a payload into `mesh` (the model's active mesh) through `t`. Run inside
- * `model.transact(..., { scope: 'all' })` (cross-file pastes add definitions).
+ * Pastes a payload into `mesh` (the model's active mesh) through `t`, inside
+ * `model.transact`. Only the active mesh changes (new definitions may be added, none
+ * existing is edited), so the default scope is enough.
  * Groups are copied deeply; component copies share their definition when pasted
  * into the document they came from (unless `unique`), else one new definition per
  * copied component is made (or an identical one already pasted is reused).
