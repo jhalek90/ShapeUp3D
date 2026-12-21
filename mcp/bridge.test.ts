@@ -1,18 +1,15 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { WebSocket } from 'ws';
+import type { WebSocket } from 'ws';
 import { Selection } from '../src/app/Selection';
 import { Model } from '../src/core/Model';
 import { BRIDGE_INFO_PATH as APP_INFO_PATH } from '../src/agent/bridgeInfo';
 import { HANDLERS, type AccessMode } from '../src/agent/handlers';
 import { decodeMessage, Dispatcher, encodeMessage, RateLimiter } from '../src/agent/protocol';
-import { createBridge, readTokenFile, tokenFilePath } from './bridge.mjs';
 import { TOOLS } from './catalog.mjs';
-import { createMcpServer, safeFileName } from './server.mjs';
 import { BRIDGE_INFO_PATH } from './vite-plugin.mjs';
 
 // The MCP server and bridge end to end, without a browser: a real MCP client talks to
@@ -20,11 +17,28 @@ import { BRIDGE_INFO_PATH } from './vite-plugin.mjs';
 // "app" connects like the page does (Origin header, token) and answers with the real
 // handlers on a headless model.
 
+// The SDK and ws are root devDependencies: in a checkout where `npm install` hasn't
+// run since they were added, skip (and say so) instead of failing everything.
+const hasDeps = await Promise.all([import('ws'), import('@modelcontextprotocol/sdk/client/index.js')]).then(
+  () => true,
+  () => false,
+);
+if (!hasDeps) console.warn('Skipping the MCP bridge tests: run "npm install" to get @modelcontextprotocol/sdk and ws.');
+type BridgeModule = typeof import('./bridge.mjs');
+type ServerModule = typeof import('./server.mjs');
+let WS: typeof import('ws').WebSocket;
+let bridgeMod: BridgeModule;
+let serverMod: ServerModule;
+const readTokenFile = (port: number) => bridgeMod.readTokenFile(port);
+const tokenFilePath = (port: number) => bridgeMod.tokenFilePath(port);
+const createBridge: BridgeModule['createBridge'] = (o) => bridgeMod.createBridge(o);
+const safeFileName = (n: unknown) => serverMod.safeFileName(n);
+
 const PORT = 5191;
 const ORIGIN = 'http://localhost:5199';
 const outDir = mkdtempSync(join(tmpdir(), 'shapeup3d-mcp-test-'));
 
-type Bridge = ReturnType<typeof createBridge>;
+type Bridge = ReturnType<BridgeModule['createBridge']>;
 let bridge: Bridge;
 let client: Client;
 const model = new Model();
@@ -32,7 +46,7 @@ let mode: AccessMode = 'edit';
 
 function connectApp(opts: { origin?: string; token?: string; role?: string } = {}): Promise<{ ws: WebSocket; welcomed: boolean; closeCode?: number }> {
   return new Promise((resolve) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${PORT}`, opts.origin === undefined ? { origin: ORIGIN } : opts.origin ? { origin: opts.origin } : {});
+    const ws = new WS(`ws://127.0.0.1:${PORT}`, opts.origin === undefined ? { origin: ORIGIN } : opts.origin ? { origin: opts.origin } : {});
     const dispatcher = new Dispatcher({ model, selection: new Selection(model) }, () => mode, new RateLimiter(1e6, 1e6));
     let welcomed = false;
     ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', role: opts.role ?? 'app', token: opts.token ?? readTokenFile(PORT)?.token, protocol: 1 })));
@@ -61,21 +75,28 @@ async function call(name: string, args: Record<string, unknown> = {}) {
 }
 
 beforeAll(async () => {
+  if (!hasDeps) return;
+  WS = (await import('ws')).WebSocket;
+  bridgeMod = await import('./bridge.mjs');
+  serverMod = await import('./server.mjs');
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
   bridge = createBridge({ port: PORT, origins: [ORIGIN] });
   await bridge.ready;
-  const server = createMcpServer(bridge, { outDir });
+  const server = serverMod.createMcpServer(bridge, { outDir });
   const [a, b] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: 'test', version: '1' });
   await Promise.all([server.connect(a), client.connect(b)]);
 });
 
 afterAll(async () => {
+  if (!hasDeps) return;
   await client.close();
   await bridge.close();
   rmSync(outDir, { recursive: true, force: true });
 });
 
-describe('catalog', () => {
+describe.skipIf(!hasDeps)('catalog', () => {
   it('lists exactly the tools the app implements, with the same access', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(Object.keys(HANDLERS).sort());
@@ -99,7 +120,7 @@ describe('catalog', () => {
   });
 });
 
-describe('bridge', () => {
+describe.skipIf(!hasDeps)('bridge', () => {
   it('reports not connected before the app joins', async () => {
     expect(bridge.role).toBe('hub');
     const r = await call('get_status');

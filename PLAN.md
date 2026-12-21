@@ -528,6 +528,16 @@ Measurements box wired to the parser. Deploy instructions.
   The wall check measures straight through along the normal only (a thin fin seen edge-on reads as
   thick), and the drain hole only goes straight down (−Z).
 
+#### Agent access (MCP) ✅
+- `mcp/server.mjs` (stdio MCP, SDK pinned) + `mcp/bridge.mjs` (WebSocket on 127.0.0.1:5180; first
+  process is the hub, later ones relay through it; token file in the OS temp folder handed to the page
+  by a dev-only Vite middleware; Origin and loopback Host checks). The page side `src/agent/`
+  is lazy-loaded once Agent access is on (Off / Read only / Read + edit, localStorage, default Off).
+  29 tools from `mcp/catalog.mjs`, handlers on Model/Selection, each edit one `Agent: <tool>` undo step.
+  Production builds leave it out unless built with `VITE_AGENT_BRIDGE=1`. See docs/mcp.md.
+- Not yet: file open/save, STL import, print helpers, Solid Inspector fixes, Intersect Faces and guides
+  for agents; per-session identity in the Agent log; screenshots including the 2D overlay.
+
 ### Release
 - Name: ShapeUp3d ✅. README with screenshots, contribution guide, GitHub repo,
   CI (tests + build), deploy.
