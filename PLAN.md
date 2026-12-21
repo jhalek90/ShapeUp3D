@@ -278,7 +278,7 @@ Measurements box wired to the parser. Deploy instructions.
   undo/previews only reload what changed; snapping caches world copies of
   everything outside the edited group per epoch (5 ms instead of 230 ms after an
   edit) and skips parts far from the cursor; ~10 ms per hover over a 20k-face part.
-- Not yet: 3MF export (M10). Open-edge repair came in M9b (Solid Inspector).
+- 3MF export came in M10. Open-edge repair came in M9b (Solid Inspector).
 
 ### M8 — Follow Me ✅
 - **Follow Me** (`W`; SketchUp has no default key; toolbar + Tools menu; `core/followme.ts` geometry,
@@ -399,7 +399,7 @@ Measurements box wired to the parser. Deploy instructions.
 ### M10 — Polish
 - Dimensions and text labels, tags (layers). Outliner ✅ (see below).
 - Face styles: shaded, X-ray, hidden line, back-edges.
-- 3MF and OBJ export. Colours ✅ (see below); 3MF export with colours is next.
+- 3MF export/import with colours ✅ (see below). OBJ export not yet.
 - Fillet/chamfer helpers ✅ (see below).
 - Print helpers ✅ (see below).
 - Threads ✅ (see below).
@@ -647,6 +647,21 @@ Measurements box wired to the parser. Deploy instructions.
 - Agent: `paint`, `list_palette`; materials in `get_selection`, `get_model_summary`, `get_geometry`.
 - 3MF prep: `io/materialsForExport.ts` (per-object welded triangles + per-triangle material index +
   basematerials list); mapping and slicer notes in docs/3mf-colours.md.
+
+#### 3MF export / import ✅
+- File → Export 3MF… / Import 3MF… (`io/threemf.ts`, `io/zip.ts`, UI in `app/StlController.ts`). Own tiny
+  zip writer/reader (stored or `deflate-raw` via the platform's CompressionStream), no dependency.
+- One object per top-level group/component, named; a body with nested groups is a components object with
+  one mesh object per nested mesh (each closed mesh stays a clean solid). World millimetres, no transforms.
+  Triangles are the faces' own welded triangulation (same as the booleans feed Manifold); tests check every
+  part is closed and that Manifold accepts it. Hidden instances (an optional `hidden` flag, for the outliner)
+  are left out; locked ones are exported. Options: whole model / selection (or the group being edited).
+- Colours: default a Materials-extension `m:colorgroup` (Bambu Studio 2.4's importer registers it; it ignores
+  basematerials) plus a parallel named `basematerials` group nothing references, so names/finishes survive
+  our own import; option "Base materials" points triangles at the named group instead. Unpainted faces get
+  "Default" (#F4F4F2) only when something is painted; an unpainted model has no materials.
+- Import: one group per build item (nested groups per part), transforms/units/mirroring applied, colours
+  exact for our files, nearest swatch otherwise. Component sharing is not recreated.
 
 #### Outliner and components ✅
 - **Outliner** (Window → Outliner; `app/OutlinerPanel.ts`, tree logic in `core/outliner.ts`): docked beside the

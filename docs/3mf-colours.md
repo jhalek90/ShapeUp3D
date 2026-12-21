@@ -1,10 +1,11 @@
-# Colours in 3MF (plan for the exporter)
+# Colours in 3MF
 
 ShapeUp3d colours are palette materials (`src/core/materials.ts`): 32 colours × matte/satin,
-stored by id (`"red"`, `"red:satin"`) on faces and on group/component instances. This note
-says how they are meant to go into a 3MF file. The exporter itself is a later task; the data
-it needs already comes from `materialsForExport(model, options)` in
-`src/io/materialsForExport.ts`.
+stored by id (`"red"`, `"red:satin"`) on faces and on group/component instances.
+File → Export 3MF… writes them into the 3MF; File → Import 3MF… reads them back.
+Code: `src/io/threemf.ts` (writer, parser, import), `src/io/zip.ts` (zip),
+`src/io/materialsForExport.ts` (the model as coloured triangle meshes), UI in
+`src/app/StlController.ts`.
 
 **STL export ignores colours** (STL has no standard colour field) and STL import brings none.
 
@@ -12,78 +13,121 @@ it needs already comes from `materialsForExport(model, options)` in
 
 - `materials`: only the materials in use, in palette order: `{ index, id, name, displayColor, finish }`.
   `displayColor` is `#RRGGBBFF` (sRGB + alpha, 3MF's format). Satin gets a name suffix,
-  `"Red (satin)"`, because 3MF base materials have no finish attribute.
+  `"Red (satin)"`, because 3MF materials have no finish attribute.
 - `objects`: one per top-level group/component instance (nested groups included) plus one
-  for loose top-level faces: `{ name, instanceId?, vertices, triangles, triangleMaterial }`.
+  for loose top-level faces: `{ name, instanceId?, part?, vertices, triangles, triangleMaterial }`.
+  With `parts: true` (what the 3MF export uses) every placed mesh is its own object and
+  `part` is its group's name; objects with the same `instanceId` form one body.
   Vertices are world millimetres, welded; triangles wind counter-clockwise seen from
   outside (mirrored instances are already reversed), so build items need no transform.
 - `triangleMaterial[t]` is an index into `materials`, or `-1` for an unpainted face. With
-  `options.defaultColor` (e.g. `'#ffffff'`) unpainted faces get a `"Default"` entry instead,
-  so every triangle has a material. `options.instances` exports only some top-level bodies.
+  `options.defaultColor` unpainted faces get a `"Default"` entry instead.
+  `options.instances` / `includeLoose` / `faceIds` export only part of the model;
+  `skipInstance` leaves out instances with their contents (hidden ones).
 - Which colour a face gets: its own material, else the innermost painted group/component
   around it, else the default (rules in `materials.ts`). Booleans, fillets, threads etc.
   already rebuilt the faces with the right colours, so the exporter does nothing special.
 
-## Mapping to the 3MF Materials and Properties extension
+## What the exporter writes
 
-Namespace `http://schemas.microsoft.com/3dmanufacturing/material/2015/02` (prefix `m`),
-model `unit="millimeter"`:
+An OPC zip: `[Content_Types].xml`, `_rels/.rels` (start part) and `3D/3dmodel.model`,
+`unit="millimeter"`. Entries are deflated with the platform's `CompressionStream`
+(`deflate-raw`); no zip library.
 
 ```xml
-<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
        xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">
+  <metadata name="Title">bracket</metadata>
+  <metadata name="Application">ShapeUp3d</metadata>
   <resources>
-    <m:basematerials id="1">
-      <m:base name="Default" displaycolor="#FFFFFFFF"/>   <!-- materials[0] -->
-      <m:base name="Red" displaycolor="#D32F2FFF"/>        <!-- materials[1] -->
-      <m:base name="Blue (satin)" displaycolor="#1E63C8FF"/>
-    </m:basematerials>
-    <object id="2" type="model" name="Group 1" pid="1" pindex="0">
+    <basematerials id="1">                                  <!-- names; not referenced -->
+      <base name="Default" displaycolor="#F4F4F2FF"/>
+      <base name="Red" displaycolor="#D32F2FFF"/>
+      <base name="Blue (satin)" displaycolor="#1E63C8FF"/>
+    </basematerials>
+    <m:colorgroup id="2">                                   <!-- same entries, same order -->
+      <m:color color="#F4F4F2FF"/><m:color color="#D32F2FFF"/><m:color color="#1E63C8FF"/>
+    </m:colorgroup>
+    <object id="3" type="model" name="Outer" pid="2" pindex="1">   <!-- main colour: Red -->
       <mesh>
         <vertices><vertex x="0" y="0" z="0"/>…</vertices>
         <triangles>
-          <triangle v1="0" v2="1" v3="2"/>                 <!-- default: object pid/pindex -->
-          <triangle v1="0" v2="2" v3="3" pid="1" p1="1"/>  <!-- painted: materials[1] -->
+          <triangle v1="0" v2="1" v3="2"/>                  <!-- object colour -->
+          <triangle v1="0" v2="2" v3="3" pid="2" p1="2"/>   <!-- Blue (satin) -->
         </triangles>
       </mesh>
     </object>
+    <object id="4" type="model" name="Knob" pid="2" pindex="0">…</object>
+    <object id="5" type="model" name="Bracket">             <!-- a body with nested groups -->
+      <components><component objectid="3"/><component objectid="4"/></components>
+    </object>
   </resources>
-  <build><item objectid="2"/></build>
+  <build><item objectid="5"/></build>
 </model>
 ```
 
-- One `<m:basematerials>` group for the whole file; `<m:base>` order = `materials` order, so
-  `p1` / `pindex` = `ExportMaterial.index`.
-- Object-level `pid`/`pindex` give the default for triangles without their own; painted
-  triangles get `pid` + `p1` (only `p1`: the triangle is one colour, no per-vertex `p2`/`p3`).
-  Simplest and safest: call with `defaultColor` and always set the object's `pid`/`pindex`
-  (the most-used index), writing `pid`/`p1` only on triangles that differ from it.
-- `<m:colorgroup>` (`<m:color color="#…">`) is the alternative for pure display colours;
-  basematerials fits better because each colour is a filament ("material") choice.
-- A body made of several nested groups is written as one object. If nested groups touch
-  or overlap, that object isn't a single clean manifold; the exporter may need to union
-  them (Manifold) or write one object per nested mesh under a components object.
+- **One object per top-level group/component**, named after it. A body containing nested
+  groups becomes a components object with one mesh object per nested mesh, so each closed
+  mesh stays a clean solid even where parts touch or overlap (no union is done). Loose
+  top-level faces are one object, "Model".
+- **Triangles** are each face's own triangulation, welded per mesh: the same triangles the
+  boolean tools hand to Manifold. Unit tests check every exported part has in-range,
+  distinct indices, no zero-area triangles, every edge used once each way (closed, no
+  T-junctions) and that Manifold accepts it with the same volume. Coordinates have at most
+  6 decimals. Open (non-watertight) parts are still exported; the dialog lists them first.
+- **Colours**: the object's `pid`/`pindex` is its most-used colour; only triangles that
+  differ get `pid` + `p1`. By default the triangles point at the **`m:colorgroup`** (Materials
+  extension); the **`basematerials`** group beside it carries the names ("Red (satin)") and
+  is what our own importer uses to tell matte from satin. The export dialog's "Colours as:
+  Base materials" option points the triangles at the named `basematerials` instead (3MF
+  core only, no extension namespace).
+- **Unpainted faces**: if anything in the export is painted, unpainted faces get "Default"
+  (`#F4F4F2`, the viewport's face colour). A model with no paint gets no materials at all.
+- **Hidden / locked**: instances with a `hidden` flag are left out with their contents
+  (the flag comes with the outliner; nothing sets it before that). Locked parts are
+  exported: locking stops editing, not printing.
+- **Scope**: whole model, or Selection only (selected groups/components and selected loose
+  faces; while a group is open, the top-level body being edited).
+- Matte and satin of the same colour have the same `displaycolor`, so a slicer that maps by
+  colour puts them on one filament; only the names in `basematerials` tell them apart.
 
-## What slicers read (unverified: needs a real slicer test)
+## Import (File → Import 3MF…)
 
-Nothing here has been tried with real files yet. Best current knowledge:
+`read3MF` reads the start part named in `_rels/.rels`; `parse3MFModel` is a small tag
+scanner (not a DOM parser, so it runs in Node tests) that understands vertices, triangles,
+object/triangle `pid`/`pindex`/`p1`, `basematerials`, `m:colorgroup`, components and build
+items with transforms, and the model unit. Each build item becomes a group named after its
+object; a multi-part item becomes a group with one nested group per part. Transforms,
+units and mirrored placements are baked into the geometry (component sharing is not
+recreated). Colours: an exact name + colour match of our own palette entries, else the
+nearest palette colour (matte); the status line says how many were approximated.
+Ignored: textures, composite/multi-property materials, slicer-specific painting
+(`paint_color`, `slic3rpe:mmu_segmentation`), production-extension external parts.
 
-- **PrusaSlicer**: reads geometry from any 3MF; for colours it uses its own data, a per-
-  triangle `slic3rpe:mmu_segmentation` attribute (MMU painting, a hex-encoded triangle
-  subdivision tree) plus extruder assignments in `Metadata/Slic3r_PE_model.config`.
-  Whether it maps plain `basematerials` colours to extruders on import: unverified.
-- **Bambu Studio / OrcaSlicer**: store multi-colour painting as a per-triangle `paint_color`
-  attribute (same encoding idea as Prusa's) and filament ids per object/volume in
-  `Metadata/model_settings.config`. Bambu Studio is reported to offer colour mapping when
-  importing colour 3MF/OBJ files; whether it reads `basematerials` or only `colorgroup`:
-  unverified.
-- For an unsubdivided triangle the paint string is reported to be the state as one nibble
-  (`"4"` = filament 1, `"8"` = filament 2, `"0C"`, `"1C"`, … for 3, 4, …): taken from the
-  slicers' TriangleSelector serialisation, unverified. An exporter option could write
-  these attributes alongside `pid`/`p1` so painted parts open ready to slice.
-- Fallback that every slicer handles: one object (or one part of an assembly) per colour,
-  which the user assigns to filaments by hand. Costs welding along colour borders.
+## What slicers read
 
-To verify: export a box with six coloured faces and a two-colour boolean part; open each in
-PrusaSlicer, Bambu Studio and OrcaSlicer; record whether colours show, whether they map to
-filaments/extruders, and whether satin vs matte (same colour, different name) stays distinct.
+Checked locally (2026-12-21) with **Bambu Studio 2.04.00.70's command line**
+(`bambu-studio.exe --info file.3mf`, `--export-3mf`):
+
+- Geometry: a six-colour 20 mm box reports `manifold = yes`, 12 facets, volume 8000; a
+  two-part body reports `number_of_parts = 2`, manifold, the right volume.
+- Colours: its importer logs `process group colors, size 1` for a file with an
+  `m:colorgroup` and `size 0` for `basematerials` only, which is why the colour group is
+  the default. In command-line mode it does not turn them into filament painting (its
+  re-exported 3MF has no `paint_color`). Whether the **Bambu Studio / OrcaSlicer GUI** then
+  offers its colour mapping and paints the faces is **unverified**: open an exported file
+  in the app to check.
+- **PrusaSlicer** (not installed here): best knowledge is that it reads only its own
+  colour data (`slic3rpe:mmu_segmentation` + `Metadata/Slic3r_PE_model.config`) and loads
+  the geometry without colours. Unverified.
+- **Cura** (installed, not scripted): unverified.
+
+Slicer-native painting (unverified encodings, a possible later option): Bambu/Orca store
+per-triangle `paint_color` and PrusaSlicer `slic3rpe:mmu_segmentation`, a hex-encoded
+triangle subdivision tree; for an unsubdivided triangle the string is reported to be one
+nibble (`"4"` = filament 1, `"8"` = filament 2, `"0C"`, `"1C"`, … for 3, 4, …), plus
+filament ids per object in `Metadata/model_settings.config`. Writing those would make
+painted parts open ready to slice, but needs a real slicer test per encoding.
+
+Fallback every slicer handles: paint whole groups one colour and assign each object/part
+to a filament by hand.

@@ -119,8 +119,8 @@ For a hosted copy of the app, users run the bridge on their own machine instead:
   panel, then click a face to paint it, or a group/component to paint the whole thing (double-click it to paint
   single faces inside; `Esc` closes it). Shift = the connected faces of the same colour, Ctrl = every face of that
   colour in the group being edited, Alt+click (or Pick) = pick up a colour, Clear = back to the default.
-  Paint Selection paints the selected faces and groups at once. Colours are saved in the file (STL export ignores
-  them; 3MF export with colours is next). `B` stays Subtract; plain `X` starts typing an array count (`x5`).
+  Paint Selection paints the selected faces and groups at once. Colours are saved in the file and go into 3MF exports
+  (STL export ignores them). `B` stays Subtract; plain `X` starts typing an array count (`x5`).
 - `T` Tape Measure: measure; from an edge leaves a parallel guide, from a point a guide point; Ctrl = measure only.
 - Protractor (toolbar): click a center and a baseline, then click or type an angle for an angled guide line.
 - Groups: select, `Ctrl+G` (group) or `G` (component). Double-click to edit inside, `Esc` or click outside to close. Edit → Explode.
@@ -145,6 +145,10 @@ For a hosted copy of the app, users run the bridge on their own machine instead:
 - Edit → Intersect Faces with Model / Selection / Context: cuts edges where the selected faces or groups cross
   other faces, so parts can be split along them. Edges go into the current context and the selected groups.
 - File → Export STL… (`Ctrl+E`): checks the model is watertight first (and can fix reversed faces). File → Import STL…: brings an STL in as editable faces in a group.
+- File → Export 3MF…: one named object per group/component (nested groups as parts), in millimetres, with the
+  painted colours (Bambu Studio / OrcaSlicer read the default "colour group"; "base materials" is the named
+  3MF core variant). Hidden parts are left out; Selection only is an option. File → Import 3MF… brings 3MF
+  objects in as groups, with their colours (exact for files from ShapeUp3d, nearest swatch otherwise).
 - File menu: New, Open (`Ctrl+O`), Save (`Ctrl+S`), Save As (`Ctrl+Shift+S`). Work is autosaved in the browser and restored on reload.
 - `Ctrl+Z` / `Ctrl+Y` undo / redo, `Ctrl+A` select all, `Ctrl+Shift+A` select none
 
