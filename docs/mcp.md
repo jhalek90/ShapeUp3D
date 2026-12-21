@@ -220,6 +220,9 @@ group; ids inside it are its own. Ids stay stable within a session, through undo
 | `follow_me` | edit | sweep a profile along edges, a face outline, or revolve about an axis |
 | `add_thread` | edit | ISO metric thread in a round hole (internal) or on a boss/rod (external): size `M10` / `M10x1.25`, hand, clearance (default 0.2), length, start, chamfer, runout |
 | `erase` | edit | faces, edges, groups |
+| `copy_selection` | read | copy targets (or the selection) to the app's clipboard, the one Ctrl+V uses; not an undo step |
+| `cut_selection` | edit | copy, then erase the originals (one undo step); locked groups are refused |
+| `paste` | edit | paste the app's clipboard in place, moved by `offset`, or with its low corner `at` a point; `unique` gives component copies their own definition |
 | `paint` | edit | colour faces and groups/components (or the selection) with a palette colour and finish, or clear it |
 | `rename` | edit | rename a definition (every copy) or name one instance (`target: "instance"`) |
 | `make_unique` | edit | give one component copy its own definition |
