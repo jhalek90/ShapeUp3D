@@ -12,6 +12,8 @@ import type { Model } from './Model';
 export interface ForeignPart {
   mesh: Mesh;
   owner?: number;
+  /** Colour its unpainted faces show (the innermost painted instance's), for the eyedropper. */
+  inherited?: string | null;
   /** World-space bounds, for skipping parts far from the cursor. */
   min: Vec3;
   max: Vec3;
@@ -51,6 +53,9 @@ export class ForeignCache {
         const world = toWorld.isIdentity() ? mesh : copyWorld(mesh, toWorld);
         part = { mesh: world, owner, ...bounds(world) };
       }
+      let inherited: string | null = null;
+      for (let i = instances.length - 1; i >= 0 && !inherited; i--) inherited = instances[i]!.material ?? null;
+      part.inherited = inherited;
       used.set(key, part);
     });
     this.parts = used;
@@ -112,7 +117,7 @@ function copyWorld(src: Mesh, t: Transform): Mesh {
   }
   for (const f of src.faces.values()) {
     try {
-      dst.addFace(f.outer.map(dup), f.holes.map((h) => h.map(dup)), t.applyDir(f.normal));
+      dst.addFace(f.outer.map(dup), f.holes.map((h) => h.map(dup)), t.applyDir(f.normal)).material = f.material;
     } catch {
       // Degenerate after transforming (e.g. scaled flat): nothing to snap to.
     }

@@ -113,7 +113,10 @@ export function paintTriangles(tris: readonly Triangle[], patches: readonly Pain
     for (const s of patches) {
       if (p.x < s.min.x - slack || p.y < s.min.y - slack || p.z < s.min.z - slack) continue;
       if (p.x > s.max.x + slack || p.y > s.max.y + slack || p.z > s.max.z + slack) continue;
-      if (nn.dot(s.normal) < 1 - 1e-6 || Math.abs(s.plane.signedDistance(p)) > slack) continue;
+      // A subtract's cutter faces come back facing the other way (they line the cut),
+      // so weak (cutter) patches match either facing.
+      const d = nn.dot(s.normal);
+      if ((s.weak ? Math.abs(d) : d) < 1 - 1e-6 || Math.abs(s.plane.signedDistance(p)) > slack) continue;
       const q = s.proj.to2D(p);
       if (!pointInPolygon2D(q, s.outer) || s.holes.some((h) => pointInPolygon2D(q, h))) continue;
       return s.weak && s.material === null ? undefined : s.material;

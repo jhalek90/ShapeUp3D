@@ -4,6 +4,10 @@ import { Model } from '../core/Model';
 import { explode, instanceBounds, makeGroup } from '../core/groups';
 import { flipAlong, type MirrorAxis } from '../core/mirror';
 import { eraseEdges, eraseFaces } from '../core/ops';
+import { getMaterial } from '../core/materials';
+import { paintFaces, paintInstances } from '../core/paint';
+import { PaintBucketTool, PaintSettings } from '../tools/PaintBucketTool';
+import { PaintPanel } from './PaintPanel';
 import { ForeignCache, type ForeignGeometry } from '../core/scene';
 import { InferenceEngine, viewFromCamera } from '../inference/InferenceEngine';
 import { Arc3Tool, PieTool } from '../tools/Arc3Tool';
@@ -62,6 +66,8 @@ export class App {
   readonly format: LengthFormat = { unit: 'mm', precision: 2 };
   readonly model = new Model();
   readonly selection = new Selection(this.model);
+  /** The Paint Bucket's current colour (shared by the tool and the Colours panel). */
+  readonly paint = new PaintSettings();
   readonly camera = new CameraController();
   readonly viewport: Viewport;
   readonly tools: ToolManager;
@@ -153,6 +159,7 @@ export class App {
       new RotateTool(),
       new ScaleTool(),
       new MirrorTool(),
+      new PaintBucketTool(this.paint, (hex) => renderer.setHoverColor(hex)),
       new TapeMeasureTool(),
       new ProtractorTool(),
       new SolidTool('union', 'union', 'U', (op, insts) => this.solids.run(op, insts)),
@@ -167,6 +174,8 @@ export class App {
     );
 
     new Toolbar(byId('toolbar'), this.toolbarItems(), this.tools);
+    const paintPanel = new PaintPanel(byId('viewport'), this.paint, this.model, () => this.paintSelection(), () => this.tools.activate('select'));
+    this.tools.onChange((tool) => paintPanel.show(tool.id === 'paint'));
     new InputRouter(this.viewport, this.tools);
 
     this.shortcuts = {
@@ -190,6 +199,8 @@ export class App {
       S: () => this.tools.activate('scale'),
       // SketchUp has no Mirror tool; Shift+M ("mirror move") was free.
       'Shift+M': () => this.tools.activate('mirror'),
+      // SketchUp's Paint Bucket is B, which is Subtract here; X was free.
+      X: () => this.tools.activate('paint'),
       // Flip Along (SketchUp's context menu): Alt+X/Y/Z on world axes, Alt+Shift on the group's own.
       'Alt+X': () => this.flipSelection('x', 'world'),
       'Alt+Y': () => this.flipSelection('y', 'world'),
@@ -291,6 +302,22 @@ export class App {
     this.tools.cancel();
     const inst = this.model.transact(kind === 'group' ? 'Make Group' : 'Make Component', (m, model) => makeGroup(model, m, faces, edges, instances, kind));
     if (inst) this.selection.set([inst]);
+  }
+
+  /** Paints the selected faces and groups/components with the current colour (one undo step). */
+  paintSelection(): void {
+    const { faces, instances } = this.selection;
+    if (faces.length + instances.length === 0) {
+      this.statusBar.setHint('Select faces, groups or components first, then Paint Selection.');
+      return;
+    }
+    const material = this.paint.material;
+    this.model.transact('Paint Selection', () => {
+      paintFaces(faces, material);
+      paintInstances(instances, material);
+    });
+    const name = material ? (getMaterial(material)?.name ?? material) : 'the default';
+    this.statusBar.setHint(`Painted ${faces.length + instances.length} selected item${faces.length + instances.length === 1 ? '' : 's'} ${name}.`);
   }
 
   /** Tools → Thread Options…: edit the settings, then (re)start the Thread tool with them. */
@@ -555,6 +582,8 @@ export class App {
       [
         { label: 'Follow Me', shortcut: 'W', run: () => this.tools.activate('followme') },
         { label: 'Mirror', shortcut: 'Shift+M', run: () => this.tools.activate('mirror') },
+        { label: 'Colours (Paint Bucket)', shortcut: 'X', run: () => this.tools.activate('paint') },
+        { label: 'Paint Selection', run: () => this.paintSelection() },
         { label: 'Fillet (round edges)', shortcut: 'K', run: () => this.tools.activate('fillet') },
         { label: 'Chamfer (bevel edges)', shortcut: 'Shift+K', run: () => this.tools.activate('chamfer') },
         { label: 'Thread (ISO metric)', shortcut: 'J', run: () => this.tools.activate('thread') },
@@ -633,6 +662,7 @@ export class App {
       { type: 'tool', id: 'rotate' },
       { type: 'tool', id: 'scale' },
       { type: 'tool', id: 'mirror' },
+      { type: 'tool', id: 'paint' },
       { type: 'separator' },
       { type: 'tool', id: 'tape' },
       { type: 'tool', id: 'protractor' },
