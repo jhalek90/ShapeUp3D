@@ -337,12 +337,14 @@ function rng(seed: number) {
 }
 
 describe('Follow Me randomized', () => {
-  it('random sweeps and revolves are valid, watertight, outward solids (or refused cleanly)', () => {
+  // Split so no single test is seconds of solid work, which goes over the test timeout when
+  // the machine is busy. The parts share one random sequence and the counts checked last.
+  describe('random sweeps and revolves are valid, watertight, outward solids (or refused cleanly)', () => {
     const rand = rng(1485);
     let ok = 0;
     let refused = 0;
     const N = 300;
-    for (let i = 0; i < N; i++) {
+    const tryOne = () => {
       const m = new Mesh();
       const kind = rand();
       // A profile in the XZ plane (y = 0): a rectangle, triangle or small polygon, to the +x side.
@@ -359,7 +361,7 @@ describe('Follow Me randomized', () => {
       try {
         f = profile(m, pts);
       } catch {
-        continue;
+        return;
       }
       let p: FollowMePath;
       if (kind < 0.35) {
@@ -383,11 +385,11 @@ describe('Follow Me randomized', () => {
         try {
           p = edgesPath(path(m, ptsPath));
         } catch {
-          continue;
+          return;
         }
       }
       const faceId = f.id;
-      if (!m.faces.has(faceId)) continue;
+      if (!m.faces.has(faceId)) return;
       const before = JSON.stringify(m.toJSON());
       try {
         followMe(api, m, faceId, p);
@@ -397,16 +399,24 @@ describe('Follow Me randomized', () => {
         expect((err as Error).message.length).toBeGreaterThan(10);
         expect(JSON.stringify(m.toJSON())).toBe(before);
         refused++;
-        continue;
+        return;
       }
       expect(m.validate()).toEqual([]);
       const r = analyzeMesh(m);
       expect(isWatertight(r)).toBe(true);
       expect(r.volume).toBeGreaterThan(0);
       ok++;
+    };
+    const PER_TEST = 50;
+    for (let from = 0; from < N; from += PER_TEST) {
+      it(`${from}-${from + PER_TEST - 1}`, () => {
+        for (let i = 0; i < PER_TEST; i++) tryOne();
+      });
     }
-    expect(ok).toBeGreaterThan(N * 0.6);
-    expect(ok + refused).toBeGreaterThan(N * 0.9);
+    it('most of them work, and few profiles are skipped', () => {
+      expect(ok).toBeGreaterThan(N * 0.6);
+      expect(ok + refused).toBeGreaterThan(N * 0.9);
+    });
   });
 });
 

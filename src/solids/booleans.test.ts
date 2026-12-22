@@ -363,10 +363,14 @@ describe('randomized booleans stay valid solids', () => {
     return (model: Model) => cylinderGroup(model, ...p, axis);
   };
 
-  it('80 random pairs: every result is valid and watertight, and the volumes agree', () => {
-    const rnd = random(1484);
-    for (let n = 0; n < 80; n++) {
-      const [ma, mb] = [body(rnd), body(rnd)];
+  // 80 pairs, 10 per test: as a single test this is seconds of solid work, which goes over
+  // the test timeout when the machine is busy. Drawn up front so pair n is always the same.
+  const rnd = random(1484);
+  const pairs = Array.from({ length: 80 }, () => [body(rnd), body(rnd)] as const);
+  const PER_TEST = 10;
+  it.each(Array.from({ length: pairs.length / PER_TEST }, (_, k) => k * PER_TEST))('random pairs from %i: every result is valid and watertight, and the volumes agree', (from) => {
+    for (let n = from; n < from + PER_TEST; n++) {
+      const [ma, mb] = pairs[n]!;
       const vol = (op: SolidOp) => {
         const model = new Model();
         const pair = [ma(model), mb(model)];

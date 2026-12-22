@@ -1,8 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
 import { Selection } from '../../../src/app/Selection';
 import { Model } from '../../../src/core/Model';
@@ -36,7 +37,10 @@ const tokenFilePath = (port: number) => bridgeMod.tokenFilePath(port);
 const createBridge: BridgeModule['createBridge'] = (o) => bridgeMod.createBridge(o);
 const safeFileName = (n: unknown) => serverMod.safeFileName(n);
 
-const PORT = 5191;
+// Picked by the OS in beforeAll. A fixed port breaks when two test runs overlap (several
+// worktrees, or the user's own run): the second bridge finds it taken and quietly joins
+// the first run's bridge as a relay.
+let PORT = 0;
 const ORIGIN = 'http://localhost:5199';
 const CODE = 'K7M2Q9XA';
 const outDir = mkdtempSync(join(tmpdir(), 'shapeup3d-mcp-test-'));
@@ -101,6 +105,29 @@ async function call(name: string, args: Record<string, unknown> = {}) {
   return { ...r, data };
 }
 
+/** A port that is free right now. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as AddressInfo;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+/** Starts a bridge as the hub of its own port (tries again if something else grabs the port first). */
+async function startHub(pairing: PairingGuard): Promise<Bridge> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const b = bridgeMod.createBridge({ port: await freePort(), origins: [ORIGIN], pairing });
+    await b.ready;
+    if (b.role === 'hub') return b;
+    await b.close();
+  }
+  throw new Error('Could not start a test bridge as hub on a free port');
+}
+
 beforeAll(async () => {
   if (!hasDeps) return;
   WS = (await import('ws')).WebSocket;
@@ -108,8 +135,8 @@ beforeAll(async () => {
   serverMod = await import('../src/server.mjs');
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
-  bridge = createBridge({ port: PORT, origins: [ORIGIN], pairing: new PairingGuard({ code: CODE }) });
-  await bridge.ready;
+  bridge = await startHub(new PairingGuard({ code: CODE }));
+  PORT = bridge.port;
   const server = serverMod.createMcpServer(bridge, { outDir });
   const [a, b] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: 'test', version: '1' });
@@ -225,7 +252,7 @@ describe.skipIf(!hasDeps)('bridge', () => {
 
     // The same page reconnects with its session id (no code needed).
     first.ws.close();
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(bridge.appConnected).toBe(false));
     const again = await connectApp({ session });
     expect(again.welcomed).toBe(true);
     expect(again.welcome!.session).toBe(session);
@@ -242,21 +269,22 @@ describe.skipIf(!hasDeps)('bridge', () => {
     expect(bridge.appConnected).toBe(true); // the stale attempt didn't drop the paired page
     expect((await call('get_model_summary')).isError).toBeFalsy();
     second.ws.close();
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(bridge.appConnected).toBe(false));
   });
 
   it('locks pairing after 5 wrong codes', async () => {
-    const port = PORT + 1;
-    const guard = new PairingGuard({ code: CODE, lockMs: 300 });
-    const b = createBridge({ port, origins: [ORIGIN], pairing: guard });
-    await b.ready;
+    // The test moves the clock itself, so a slow machine can't outlast the lockout.
+    let now = 0;
+    const guard = new PairingGuard({ code: CODE, lockMs: 300, now: () => now });
+    const b = await startHub(guard);
+    const { port } = b;
     try {
       for (let i = 0; i < 4; i++) expect((await connectApp({ port, code: 'AAAA-AAAA' })).bye).toMatchObject({ code: 'bad_code' });
       const locked = await connectApp({ port, code: 'AAAA-AAAA' });
       expect(locked.bye).toMatchObject({ code: 'locked' });
       expect(locked.closeCode).toBe(4029);
       expect((await connectApp({ port, code: CODE })).bye).toMatchObject({ code: 'locked' }); // even the right code
-      await new Promise((r) => setTimeout(r, 350));
+      now += 301;
       const ok = await connectApp({ port, code: CODE });
       expect(ok.welcomed).toBe(true);
       ok.ws.close();
@@ -335,8 +363,7 @@ describe.skipIf(!hasDeps)('bridge', () => {
     await second.close();
 
     app.ws.close();
-    await new Promise((r) => setTimeout(r, 100));
-    expect(bridge.appConnected).toBe(false);
+    await vi.waitFor(() => expect(bridge.appConnected).toBe(false));
     expect((await call('get_status')).data.connected).toBe(false);
   });
 

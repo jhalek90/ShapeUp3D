@@ -291,13 +291,15 @@ describe('stress', () => {
     expect(faces(mesh).map(area)).toEqual(Array(9).fill(100));
   });
 
-  it('random lines keep the mesh valid and the face area constant', () => {
+  // 150 lines on one mesh, 15 per test: as a single test this is seconds of solid work,
+  // which goes over the test timeout when the machine is busy. The tests build on each other.
+  describe('random lines keep the mesh valid and the face area constant', () => {
     // Deterministic pseudo-random sequence.
     let seed = 12345;
     const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31) * 40 - 5;
     const mesh = new Mesh();
     drawPolyline(mesh, rect(0, 0, 30, 30), true);
-    for (let i = 0; i < 150; i++) {
+    const drawLine = (i: number) => {
       // Snap to a coarse grid half the time so lines hit existing vertices and overlap edges.
       const snap = i % 2 === 0 ? (x: number) => Math.round(x / 5) * 5 : (x: number) => x;
       drawSegments(mesh, [[v(snap(rand()), snap(rand())), v(snap(rand()), snap(rand()))]]);
@@ -307,6 +309,12 @@ describe('stress', () => {
       const inside = faces(mesh).reduce((s, f) => s + area(f), 0);
       // ...but loops closed outside the square may add faces, so only check it never shrinks.
       expect(inside).toBeGreaterThanOrEqual(900 - 1e-6);
+    };
+    const PER_TEST = 15;
+    for (let from = 0; from < 150; from += PER_TEST) {
+      it(`lines ${from}-${from + PER_TEST - 1}`, () => {
+        for (let i = from; i < from + PER_TEST; i++) drawLine(i);
+      });
     }
   });
 });
