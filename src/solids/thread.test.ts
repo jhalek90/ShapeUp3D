@@ -232,20 +232,30 @@ describe('cutting and forming threads', () => {
     expect(Math.abs(v - expected) / expected).toBeLessThan(0.005);
   });
 
-  it('a printed bolt fits the printed nut with clearance, and interference is caught', async () => {
-    const nut = await cubeWithHole();
-    thread(nut.model, { clearance: 0.2 });
-    const bolt = await rod();
-    thread(bolt.model, { clearance: 0.2 });
-    expect(intersectionVolume(nut.model.active, bolt.model.active)).toBeLessThan(1e-3);
-    // A bolt 0.1 mm oversize past the nut's clearance (−0.3 + 0.2) interferes.
-    const fat = await rod();
-    thread(fat.model, { clearance: -0.3 });
-    expect(intersectionVolume(nut.model.active, fat.model.active)).toBeGreaterThan(1);
-    // So does a left-hand bolt in a right-hand nut.
-    const lh = await rod();
-    thread(lh.model, { clearance: 0.2, hand: 'left' });
-    expect(intersectionVolume(nut.model.active, lh.model.active)).toBeGreaterThan(1);
+  describe('a printed bolt in the printed nut', () => {
+    // One nut for all the bolts; a test per bolt keeps each well inside the timeout.
+    let nut: Awaited<ReturnType<typeof cubeWithHole>>;
+    beforeAll(async () => {
+      nut = await cubeWithHole();
+      thread(nut.model, { clearance: 0.2 });
+    });
+    const overlapWithBolt = async (options: Parameters<typeof thread>[1]) => {
+      const bolt = await rod();
+      thread(bolt.model, options);
+      return intersectionVolume(nut.model.active, bolt.model.active);
+    };
+
+    it('fits with clearance', async () => {
+      expect(await overlapWithBolt({ clearance: 0.2 })).toBeLessThan(1e-3);
+    });
+
+    it("interferes when 0.1 mm oversize past the nut's clearance (-0.3 + 0.2)", async () => {
+      expect(await overlapWithBolt({ clearance: -0.3 })).toBeGreaterThan(1);
+    });
+
+    it('interferes when the bolt is left-hand', async () => {
+      expect(await overlapWithBolt({ clearance: 0.2, hand: 'left' })).toBeGreaterThan(1);
+    });
   });
 
   it('left-hand is the mirror image: same volume, different solid', async () => {
