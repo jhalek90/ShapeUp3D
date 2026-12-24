@@ -1,4 +1,4 @@
-// End-to-end test of the packaged bridge with a "hosted" page, in headless Edge. Not part
+// End-to-end test of the packaged bridge with a "hosted" page, in headless Chrome. Not part
 // of `npm test` (needs a browser, a production build and playwright-core). Recipe:
 //
 //   npm run build && npm run pack:mcp
@@ -93,7 +93,8 @@ try {
   const before = (await call('get_status')).data;
   check('get_status before pairing: not connected, with the code', before.connected === false && before.pairing_code === code);
 
-  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader'] });
+  // Chrome, never msedge: Windows keeps every headless Edge tab as a dead Alt-Tab entry
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
