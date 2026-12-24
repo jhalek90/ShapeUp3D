@@ -61,7 +61,8 @@ Run `npx tsc --noEmit`, `npx vitest run` and `npm run build` before calling anyt
 
 Unit tests can't catch interaction bugs, so features are also driven in a real browser:
 `npm install playwright-core` in a scratch folder (not the repo), launch
-`chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader'] })`
+`chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=swiftshader'] })`
+(never `msedge`: Windows keeps every headless Edge tab as a dead Alt-Tab entry)
 against `npx vite --port 5199`, and script mouse/keyboard. In dev builds `window.app` is
 the `App` instance (camera, model, tools, selection) for inspecting state. Native file
 dialogs can't be clicked headlessly: stub `window.showSaveFilePicker` /
